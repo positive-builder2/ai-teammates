@@ -155,6 +155,20 @@
       "skillPath": "skills/migrate-radix-to-base/SKILL.md",
       "computedHash": "7644de21e9aa533904def58c30f809ae6574c3cabc6396ab8b03dee751e8ffbe"
     },
+    "neon": {
+      "source": "neondatabase/agent-skills",
+      "commit": "a41ede6bd5f3d90b7dfd963283675d386558bee7",
+      "sourceType": "github",
+      "skillPath": "skills/neon/SKILL.md",
+      "computedHash": "457382e7b5cdb73241958c801a5aeb1fc7b82709bd287340b66b1fa29f47ca9c"
+    },
+    "neon-postgres": {
+      "source": "neondatabase/agent-skills",
+      "commit": "a41ede6bd5f3d90b7dfd963283675d386558bee7",
+      "sourceType": "github",
+      "skillPath": "skills/neon-postgres/SKILL.md",
+      "computedHash": "0e1db49f25e9208cb24fa2084a542d52d60a85c09271b915acc3dad6901de6a0"
+    },
     "shadcn": {
       "source": "shadcn-ui/ui",
       "commit": "c1ead5c92572ce6e95dc7bb3221feaf2b3aa59a7",
