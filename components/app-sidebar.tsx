@@ -38,7 +38,10 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarRail,
+  useSidebar,
 } from "@/components/ui/sidebar"
+import { cn } from "@/lib/utils"
 import type { getUserChats } from "@/queries/bot"
 
 type SidebarChat = Awaited<ReturnType<typeof getUserChats>>[number] & {
@@ -81,6 +84,8 @@ const subscribeToPlatform = () => () => {}
 
 export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
   const router = useRouter()
+  const { isMobile, state } = useSidebar()
+  const isCollapsed = state === "collapsed" && !isMobile
   const createMenuTrigger = useRef<HTMLButtonElement>(null)
   const openBotAfterMenu = useRef(false)
   const [botDialogHandle] = useState(() => Dialog.createHandle())
@@ -115,8 +120,8 @@ export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
 
   return (
     <>
-      <Sidebar>
-        <SidebarHeader>
+      <Sidebar collapsible="icon">
+        <SidebarHeader className="group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-1">
           <DropdownMenu
             onOpenChangeComplete={(open) => {
               if (open || !openBotAfterMenu.current) return
@@ -132,11 +137,12 @@ export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
                   variant="ghost"
                   size="icon"
                   aria-label="Create"
-                  className="self-end aria-expanded:not-hover:bg-transparent"
+                  title={isCollapsed ? "Create" : undefined}
+                  className="self-end group-data-[collapsible=icon]:self-center aria-expanded:not-hover:bg-transparent"
                 />
               }
             >
-              <PlusIcon aria-hidden="true" />
+              <PlusIcon data-icon="inline-start" aria-hidden="true" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-auto min-w-48">
               <DropdownMenuGroup>
@@ -161,21 +167,31 @@ export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
             render={
               <Button
                 type="button"
-                variant="outline"
+                variant={isCollapsed ? "ghost" : "outline"}
+                size={isCollapsed ? "icon" : "default"}
+                aria-label="Search chats"
                 aria-keyshortcuts="Meta+K Control+K"
-                className="h-8 w-full min-w-0 justify-start rounded-lg border border-input bg-transparent px-2.5 py-1 text-base text-muted-foreground transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
+                title={isCollapsed ? "Search chats" : undefined}
+                className={cn(
+                  !isCollapsed &&
+                    "h-8 w-full min-w-0 justify-start rounded-lg border border-input bg-transparent px-2.5 py-1 text-base text-muted-foreground transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
+                )}
               />
             }
           >
             <SearchIcon data-icon="inline-start" aria-hidden="true" />
-            Search
-            <Kbd className="ml-auto bg-transparent" aria-hidden="true">
-              {shortcut}
-            </Kbd>
+            {!isCollapsed && (
+              <>
+                Search
+                <Kbd className="ml-auto bg-transparent" aria-hidden="true">
+                  {shortcut}
+                </Kbd>
+              </>
+            )}
           </DialogTrigger>
         </SidebarHeader>
-        <SidebarContent>
-          <SidebarGroup>
+        <SidebarContent className="group-data-[collapsible=icon]:overflow-x-hidden group-data-[collapsible=icon]:overflow-y-auto">
+          <SidebarGroup className="group-data-[collapsible=icon]:px-1">
             <SidebarGroupContent>
               <SidebarMenu aria-label="Chats" className="gap-1">
                 {chats.map((chat) => (
@@ -185,7 +201,9 @@ export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
                         <Link href={chatHref(chat.id)} prefetch={false} />
                       }
                       size="lg"
-                      className="h-auto min-h-12"
+                      aria-label={isCollapsed ? chatName(chat) : undefined}
+                      tooltip={isCollapsed ? chatName(chat) : undefined}
+                      className="h-auto min-h-12 group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:min-h-0 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:[&>span]:hidden"
                     >
                       <ChatSummary chat={chat} />
                     </SidebarMenuButton>
@@ -195,20 +213,26 @@ export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
             </SidebarGroupContent>
           </SidebarGroup>
         </SidebarContent>
-        <SidebarFooter className="mt-auto">
+        <SidebarFooter className="mt-auto group-data-[collapsible=icon]:px-1">
           <SidebarMenu>
             <SidebarMenuItem>
               <SidebarMenuButton
                 size="lg"
-                className="w-full! justify-start! hover:bg-sidebar-accent! hover:text-sidebar-accent-foreground! focus-visible:ring-2! active:bg-sidebar-accent! active:text-sidebar-accent-foreground!"
+                className={cn(
+                  "hover:bg-sidebar-accent! hover:text-sidebar-accent-foreground! focus-visible:ring-2! active:bg-sidebar-accent! active:text-sidebar-accent-foreground!",
+                  isCollapsed ? "mx-auto" : "w-full! justify-start!"
+                )}
                 render={({ className }) => (
                   <UserButton
-                    showName
+                    showName={!isCollapsed}
                     appearance={{
                       elements: {
                         rootBox: { display: "block", width: "100%" },
                         userButtonTrigger: className,
-                        userButtonBox: "w-full min-w-0 gap-2",
+                        userButtonBox: cn(
+                          "w-full min-w-0 gap-2",
+                          isCollapsed && "justify-center"
+                        ),
                         userButtonAvatarBox:
                           "order-first size-[1.5rem]! shrink-0",
                         userButtonOuterIdentifier:
@@ -221,6 +245,14 @@ export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarFooter>
+        {!isMobile && (
+          <SidebarRail
+            type="button"
+            tabIndex={0}
+            aria-expanded={!isCollapsed}
+            className="focus-visible:after:bg-sidebar-ring"
+          />
+        )}
       </Sidebar>
       <CommandDialog
         handle={searchHandle}
