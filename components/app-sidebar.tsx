@@ -4,7 +4,7 @@ import { Dialog } from "@base-ui/react/dialog"
 import { UserButton } from "@clerk/nextjs"
 import { PlusIcon, SearchIcon, UsersIcon } from "lucide-react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { useParams, useRouter } from "next/navigation"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 
 import { BotDialog } from "@/components/bot-dialog"
@@ -84,6 +84,7 @@ const subscribeToPlatform = () => () => {}
 
 export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
   const router = useRouter()
+  const { chatId: activeChatId } = useParams<{ chatId?: string }>()
   const { isMobile, state } = useSidebar()
   const isCollapsed = state === "collapsed" && !isMobile
   const createMenuTrigger = useRef<HTMLButtonElement>(null)
@@ -197,6 +198,8 @@ export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
                 {chats.map((chat) => (
                   <SidebarMenuItem key={chat.id}>
                     <SidebarMenuButton
+                      isActive={chat.id === activeChatId}
+                      aria-current={chat.id === activeChatId ? "page" : undefined}
                       render={
                         <Link href={chatHref(chat.id)} prefetch={false} />
                       }
