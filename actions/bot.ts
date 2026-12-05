@@ -36,6 +36,6 @@ export async function createBot(
     return { ok: false, error: "Could not create the bot. Try again." }
   }
 
-  revalidatePath("/")
+  revalidatePath("/(dashboard)", "layout")
   return { ok: true }
 }

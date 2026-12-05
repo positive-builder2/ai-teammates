@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod"
 import { PlusIcon, ShuffleIcon } from "lucide-react"
 import { nanoid } from "nanoid"
-import { useId, useState } from "react"
+import { type ComponentProps, useId, useState } from "react"
 import { useForm, useWatch } from "react-hook-form"
 
 import { createBot } from "@/actions/bot"
@@ -43,7 +43,13 @@ const details = [
 ] as const
 const defaultValues = { name: "", job: "", instructions: "", avatar: "" }
 
-export function BotDialog() {
+export function BotDialog({
+  handle,
+  finalFocus,
+}: {
+  handle?: ComponentProps<typeof Dialog>["handle"]
+  finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"]
+}) {
   const [open, setOpen] = useState(false)
   const id = useId()
   const form = useForm<CreateBotInput>({
@@ -71,6 +77,7 @@ export function BotDialog() {
 
   return (
     <Dialog
+      handle={handle}
       open={open}
       onOpenChange={(nextOpen) => {
         if (isSubmitting) return
@@ -78,11 +85,16 @@ export function BotDialog() {
         setOpen(nextOpen)
       }}
     >
-      <DialogTrigger render={<Button type="button" variant="secondary" />}>
-        <PlusIcon data-icon="inline-start" aria-hidden="true" />
-        Create a new bot
-      </DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] w-[min(33rem,calc(100%-2rem))] overflow-y-auto sm:max-w-none">
+      {!handle && (
+        <DialogTrigger render={<Button type="button" variant="secondary" />}>
+          <PlusIcon data-icon="inline-start" aria-hidden="true" />
+          Create a new bot
+        </DialogTrigger>
+      )}
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] w-[min(33rem,calc(100%-2rem))] overflow-y-auto sm:max-w-none"
+        finalFocus={finalFocus}
+      >
         <DialogHeader>
           <DialogTitle>New bot</DialogTitle>
           <DialogDescription>
