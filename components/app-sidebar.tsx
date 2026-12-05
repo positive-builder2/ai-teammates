@@ -2,12 +2,24 @@
 
 import { Dialog } from "@base-ui/react/dialog"
 import { UserButton } from "@clerk/nextjs"
-import { PlusIcon, UsersIcon } from "lucide-react"
-import { useRef, useState } from "react"
+import { PlusIcon, SearchIcon, UsersIcon } from "lucide-react"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 
 import { BotDialog } from "@/components/bot-dialog"
 import { ChatAvatar } from "@/components/chat-avatar"
 import { Button } from "@/components/ui/button"
+import {
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command"
+import { DialogTrigger } from "@/components/ui/dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,6 +27,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Kbd } from "@/components/ui/kbd"
 import {
   Sidebar,
   SidebarContent,
@@ -32,117 +45,212 @@ type SidebarChat = Awaited<ReturnType<typeof getUserChats>>[number] & {
   lastMessageAge: string
 }
 
+function chatName(chat: SidebarChat) {
+  return chat.name ?? chat.bot?.name ?? "Untitled chat"
+}
+
+function chatHref(chatId: string) {
+  return `/chats/${encodeURIComponent(chatId)}`
+}
+
+function ChatSummary({ chat }: { chat: SidebarChat }) {
+  return (
+    <>
+      <ChatAvatar seed={chat.bot?.avatar ?? chat.id} />
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="flex min-w-0 items-baseline justify-between gap-2">
+          <span className="truncate font-medium">{chatName(chat)}</span>
+          <time
+            className="shrink-0 text-xs text-muted-foreground"
+            dateTime={chat.lastMessageAt.toISOString()}
+          >
+            {chat.lastMessageAge}
+          </time>
+        </span>
+        {chat.lastMessagePreview && (
+          <span className="truncate text-xs text-muted-foreground">
+            {chat.lastMessagePreview}
+          </span>
+        )}
+      </span>
+    </>
+  )
+}
+
+const subscribeToPlatform = () => () => {}
+
 export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
+  const router = useRouter()
   const createMenuTrigger = useRef<HTMLButtonElement>(null)
   const openBotAfterMenu = useRef(false)
   const [botDialogHandle] = useState(() => Dialog.createHandle())
+  const [searchHandle] = useState(() => Dialog.createHandle())
+  const shortcut = useSyncExternalStore(
+    subscribeToPlatform,
+    () => (/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl+K"),
+    () => "Ctrl+K"
+  )
+
+  useEffect(() => {
+    function openSearch(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        event.altKey ||
+        event.shiftKey ||
+        event.key.toLowerCase() !== "k" ||
+        !(event.metaKey || event.ctrlKey) ||
+        botDialogHandle.isOpen
+      ) {
+        return
+      }
+
+      event.preventDefault()
+      if (!searchHandle.isOpen) searchHandle.open(null)
+    }
+
+    window.addEventListener("keydown", openSearch)
+    return () => window.removeEventListener("keydown", openSearch)
+  }, [botDialogHandle, searchHandle])
 
   return (
-    <Sidebar>
-      <SidebarHeader className="flex-row justify-end">
-        <DropdownMenu
-          onOpenChangeComplete={(open) => {
-            if (open || !openBotAfterMenu.current) return
-            openBotAfterMenu.current = false
-            botDialogHandle.open(null)
-          }}
-        >
-          <DropdownMenuTrigger
+    <>
+      <Sidebar>
+        <SidebarHeader>
+          <DropdownMenu
+            onOpenChangeComplete={(open) => {
+              if (open || !openBotAfterMenu.current) return
+              openBotAfterMenu.current = false
+              botDialogHandle.open(null)
+            }}
+          >
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  ref={createMenuTrigger}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Create"
+                  className="self-end aria-expanded:not-hover:bg-transparent"
+                />
+              }
+            >
+              <PlusIcon aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-auto min-w-48">
+              <DropdownMenuGroup>
+                <DropdownMenuItem
+                  onClick={() => {
+                    openBotAfterMenu.current = true
+                  }}
+                >
+                  <PlusIcon aria-hidden="true" />
+                  Create a new bot
+                </DropdownMenuItem>
+                <DropdownMenuItem>
+                  <UsersIcon aria-hidden="true" />
+                  Create group chat
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <BotDialog handle={botDialogHandle} finalFocus={createMenuTrigger} />
+          <DialogTrigger
+            handle={searchHandle}
             render={
               <Button
-                ref={createMenuTrigger}
                 type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Create"
-                className="aria-expanded:not-hover:bg-transparent"
+                variant="outline"
+                aria-keyshortcuts="Meta+K Control+K"
+                className="h-8 w-full min-w-0 justify-start rounded-lg border border-input bg-transparent px-2.5 py-1 text-base text-muted-foreground transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
               />
             }
           >
-            <PlusIcon aria-hidden="true" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-auto min-w-48">
-            <DropdownMenuGroup>
-              <DropdownMenuItem
-                onClick={() => {
-                  openBotAfterMenu.current = true
-                }}
-              >
-                <PlusIcon aria-hidden="true" />
-                Create a new bot
-              </DropdownMenuItem>
-              <DropdownMenuItem>
-                <UsersIcon aria-hidden="true" />
-                Create group chat
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <BotDialog handle={botDialogHandle} finalFocus={createMenuTrigger} />
-      </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu aria-label="Chats" className="gap-1">
+            <SearchIcon data-icon="inline-start" aria-hidden="true" />
+            Search
+            <Kbd className="ml-auto bg-transparent" aria-hidden="true">
+              {shortcut}
+            </Kbd>
+          </DialogTrigger>
+        </SidebarHeader>
+        <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupContent>
+              <SidebarMenu aria-label="Chats" className="gap-1">
+                {chats.map((chat) => (
+                  <SidebarMenuItem key={chat.id}>
+                    <SidebarMenuButton
+                      render={
+                        <Link href={chatHref(chat.id)} prefetch={false} />
+                      }
+                      size="lg"
+                      className="h-auto min-h-12"
+                    >
+                      <ChatSummary chat={chat} />
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </SidebarContent>
+        <SidebarFooter className="mt-auto">
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                size="lg"
+                className="w-full! justify-start! hover:bg-sidebar-accent! hover:text-sidebar-accent-foreground! focus-visible:ring-2! active:bg-sidebar-accent! active:text-sidebar-accent-foreground!"
+                render={({ className }) => (
+                  <UserButton
+                    showName
+                    appearance={{
+                      elements: {
+                        rootBox: { display: "block", width: "100%" },
+                        userButtonTrigger: className,
+                        userButtonBox: "w-full min-w-0 gap-2",
+                        userButtonAvatarBox:
+                          "order-first size-[1.5rem]! shrink-0",
+                        userButtonOuterIdentifier:
+                          "truncate ps-0 text-sm text-inherit!",
+                      },
+                    }}
+                  />
+                )}
+              />
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarFooter>
+      </Sidebar>
+      <CommandDialog
+        handle={searchHandle}
+        title="Search chats"
+        description="Find a chat by name or message preview."
+      >
+        <Command>
+          <CommandInput placeholder="Search chats…" />
+          <CommandList label="Chats">
+            <CommandEmpty>
+              {chats.length ? "No chats found." : "No chats yet."}
+            </CommandEmpty>
+            <CommandGroup>
               {chats.map((chat) => (
-                <SidebarMenuItem key={chat.id}>
-                  <SidebarMenuButton
-                    render={<div />}
-                    size="lg"
-                    className="h-auto min-h-12"
-                  >
-                    <ChatAvatar seed={chat.bot?.avatar ?? chat.id} />
-                    <span className="grid min-w-0 flex-1 gap-0.5">
-                      <span className="flex min-w-0 items-baseline justify-between gap-2">
-                        <span className="truncate font-medium">
-                          {chat.name ?? chat.bot?.name ?? "Untitled chat"}
-                        </span>
-                        <time
-                          className="shrink-0 text-xs text-muted-foreground"
-                          dateTime={chat.lastMessageAt.toISOString()}
-                        >
-                          {chat.lastMessageAge}
-                        </time>
-                      </span>
-                      {chat.lastMessagePreview && (
-                        <span className="truncate text-xs text-muted-foreground">
-                          {chat.lastMessagePreview}
-                        </span>
-                      )}
-                    </span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      </SidebarContent>
-      <SidebarFooter className="mt-auto">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              size="lg"
-              className="w-full! justify-start! hover:bg-sidebar-accent! hover:text-sidebar-accent-foreground! focus-visible:ring-2! active:bg-sidebar-accent! active:text-sidebar-accent-foreground!"
-              render={({ className }) => (
-                <UserButton
-                  showName
-                  appearance={{
-                    elements: {
-                      rootBox: { display: "block", width: "100%" },
-                      userButtonTrigger: className,
-                      userButtonBox: "w-full min-w-0 gap-2",
-                      userButtonAvatarBox:
-                        "order-first size-[1.5rem]! shrink-0",
-                      userButtonOuterIdentifier:
-                        "truncate ps-0 text-sm text-inherit!",
-                    },
+                <CommandItem
+                  key={chat.id}
+                  value={chat.id}
+                  keywords={[chatName(chat), chat.lastMessagePreview ?? ""]}
+                  onSelect={() => {
+                    searchHandle.close()
+                    router.push(chatHref(chat.id))
                   }}
-                />
-              )}
-            />
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarFooter>
-    </Sidebar>
+                >
+                  <ChatSummary chat={chat} />
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </CommandDialog>
+    </>
   )
 }
