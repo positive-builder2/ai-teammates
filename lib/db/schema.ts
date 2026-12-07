@@ -1,12 +1,16 @@
 import { relations, sql } from "drizzle-orm"
 import {
   check,
+  foreignKey,
   index,
+  integer,
   pgEnum,
   pgTable,
   primaryKey,
   text,
   timestamp,
+  unique,
+  uniqueIndex,
 } from "drizzle-orm/pg-core"
 import { nanoid } from "nanoid"
 
@@ -69,6 +73,56 @@ export const chatMembers = pgTable(
   (table) => [
     primaryKey({ columns: [table.chatId, table.botId] }),
     index("chat_members_bot_id_idx").on(table.botId),
+  ]
+)
+
+export const chatTurns = pgTable(
+  "chat_turns",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    chatId: text("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    messageId: text("message_id").notNull(),
+    userText: text("user_text").notNull(),
+    assistantText: text("assistant_text"),
+  },
+  (table) => [
+    unique().on(table.chatId, table.messageId),
+    index().on(table.chatId, table.id),
+  ]
+)
+
+export const chatReplyStatus = pgEnum("chat_reply_status", [
+  "pending",
+  "completed",
+  "stopped",
+  "failed",
+])
+
+export const chatReplyAttempts = pgTable(
+  "chat_reply_attempts",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    chatId: text("chat_id").notNull(),
+    messageId: text("message_id").notNull(),
+    requestId: text("request_id").notNull(),
+    runId: text("run_id").unique(),
+    status: chatReplyStatus().notNull().default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.chatId, table.messageId],
+      foreignColumns: [chatTurns.chatId, chatTurns.messageId],
+    }).onDelete("cascade"),
+    unique().on(table.chatId, table.requestId),
+    index().on(table.chatId, table.messageId, table.id),
+    uniqueIndex("chat_reply_attempts_one_pending_per_chat")
+      .on(table.chatId)
+      .where(sql`${table.status} = 'pending'`),
   ]
 )
 

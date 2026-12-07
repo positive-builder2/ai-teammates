@@ -181,6 +181,20 @@
       "skillPath": "skills/shadcn/SKILL.md",
       "source": "shadcn-ui/ui",
       "sourceType": "github"
+    },
+    "workflow": {
+      "commit": "5382eb33794c83aafd5fb1131aa88558b7167cf1",
+      "computedHash": "ef8f46123c30905732c0970825525a8b85d25956c300aa1c59441bd5f531c6e1",
+      "skillPath": "skills/workflow/SKILL.md",
+      "source": "vercel/workflow",
+      "sourceType": "github"
+    },
+    "workflow-init": {
+      "commit": "5382eb33794c83aafd5fb1131aa88558b7167cf1",
+      "computedHash": "e21b7fe0aeab17c7ea1762b6fa51c855ee13b8c3990588ecea5c693271406b06",
+      "skillPath": "skills/workflow-init/SKILL.md",
+      "source": "vercel/workflow",
+      "sourceType": "github"
     }
   },
   "version": 2

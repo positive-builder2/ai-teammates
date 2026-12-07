@@ -41,3 +41,5 @@ next-env.d.ts
 .neon
 
 .trigger
+.workflow-data/
+/.swc

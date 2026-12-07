@@ -1,9 +1,12 @@
 "use client"
 
 import { useChat } from "@ai-sdk/react"
+import { WorkflowChatTransport } from "@ai-sdk/workflow/client"
 import { zodResolver } from "@hookform/resolvers/zod"
+import type { UIMessage } from "ai"
+import { useRouter } from "next/navigation"
+import { useMemo, useRef, useState } from "react"
 import { useForm } from "react-hook-form"
-import { z } from "zod"
 
 import "katex/dist/katex.min.css"
 import "streamdown/styles.css"
@@ -32,30 +35,140 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from "@/components/ui/input-group"
+import { chatMessageSchema } from "@/lib/chat-message"
 
-const messageSchema = z.object({
-  text: z.string().trim().min(1, "Enter a message."),
-})
-
-export function ChatConversation({ chatId }: { chatId: string }) {
-  const { messages, sendMessage, status, error, stop, regenerate } = useChat({
-    id: chatId,
-  })
+export function ChatConversation({
+  chatId,
+  initialMessages,
+  pendingRequestId,
+  initialReplyStatus,
+}: {
+  chatId: string
+  initialMessages: UIMessage[]
+  pendingRequestId?: string
+  initialReplyStatus?: "pending" | "completed" | "stopped" | "failed"
+}) {
+  const router = useRouter()
+  const [requestId, setRequestId] = useState(pendingRequestId)
+  const sending = useRef(false)
+  const [resumeOnMount] = useState(!!pendingRequestId)
+  const [stopping, setStopping] = useState(false)
+  const [notice, setNotice] = useState(
+    initialReplyStatus === "stopped"
+      ? "Reply stopped."
+      : initialReplyStatus === "failed"
+        ? "Gemini could not reply. Please try again."
+        : ""
+  )
+  const transport = useMemo(() => {
+    const replyApi = `/api/chat/${chatId}/replies`
+    const transport = new WorkflowChatTransport({
+      api: replyApi,
+      prepareSendMessagesRequest: ({
+        id,
+        messages,
+        trigger,
+        messageId,
+        body,
+      }) => {
+        const message = messages.at(-1)
+        return {
+          api: "/api/chat",
+          body:
+            trigger === "regenerate-message"
+              ? { chatId: id, trigger, messageId, requestId: body?.requestId }
+              : {
+                  chatId: id,
+                  trigger,
+                  messageId: message?.id,
+                  text: message?.parts.find((part) => part.type === "text")
+                    ?.text,
+                },
+        }
+      },
+      prepareReconnectToStreamRequest: ({ id, api }) => ({
+        api:
+          requestId && api === `${replyApi}/${id}/stream`
+            ? `${replyApi}/${requestId}/stream`
+            : api,
+      }),
+    })
+    return Object.assign(transport, { resumeStreamIsReplay: true })
+  }, [chatId, requestId])
+  const { messages, sendMessage, status, error, stop, regenerate, clearError } =
+    useChat({
+      id: chatId,
+      messages: initialMessages,
+      resume: resumeOnMount,
+      transport,
+      onFinish: ({ isAbort, isError }) => {
+        if (!isAbort && !isError) router.refresh()
+      },
+    })
   const {
     register,
     handleSubmit,
     reset,
     formState: { errors, isSubmitting },
   } = useForm({
-    resolver: zodResolver(messageSchema),
+    resolver: zodResolver(chatMessageSchema),
     defaultValues: { text: "" },
   })
   const isResponding = status === "submitted" || status === "streaming"
+  const latestUser = messages.findLast((message) => message.role === "user")
 
-  const submit = handleSubmit(async ({ text }) => {
+  async function submit({ text }: { text: string }) {
+    if (sending.current || isResponding || stopping) return
+
+    sending.current = true
+    const id = crypto.randomUUID()
+    setRequestId(id)
+    setNotice("")
     reset()
-    await sendMessage({ text })
-  })
+    try {
+      await sendMessage({ id, role: "user", parts: [{ type: "text", text }] })
+    } finally {
+      sending.current = false
+    }
+  }
+
+  async function stopReply() {
+    if (!requestId || stopping) return
+
+    setStopping(true)
+    try {
+      const response = await fetch(
+        `/api/chat/${chatId}/replies/${requestId}/stop`,
+        {
+          method: "POST",
+        }
+      )
+      if (response.status === 409) return
+      if (!response.ok) throw new Error("Could not stop the reply. Try again.")
+
+      await stop()
+      clearError()
+      setNotice("Reply stopped.")
+    } catch {
+      setNotice("Could not stop the reply. Try again.")
+    } finally {
+      setStopping(false)
+    }
+  }
+
+  async function retryReply() {
+    if (!latestUser || isResponding || sending.current || stopping) return
+
+    sending.current = true
+    const id = crypto.randomUUID()
+    setRequestId(id)
+    setNotice("")
+    try {
+      await regenerate({ messageId: latestUser.id, body: { requestId: id } })
+    } finally {
+      sending.current = false
+    }
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -100,7 +213,10 @@ export function ChatConversation({ chatId }: { chatId: string }) {
         <ConversationScrollButton aria-label="Scroll to latest message" />
       </Conversation>
 
-      <form className="mx-auto w-full max-w-3xl shrink-0 p-4" onSubmit={submit}>
+      <form
+        className="mx-auto w-full max-w-3xl shrink-0 p-4"
+        onSubmit={(event) => void handleSubmit(submit)(event)}
+      >
         <FieldGroup>
           <Field data-invalid={!!errors.text}>
             <FieldLabel htmlFor="chat-message" className="sr-only">
@@ -119,14 +235,18 @@ export function ChatConversation({ chatId }: { chatId: string }) {
               />
               <InputGroupAddon align="block-end" className="justify-end">
                 {isResponding ? (
-                  <InputGroupButton type="button" onClick={() => void stop()}>
+                  <InputGroupButton
+                    type="button"
+                    disabled={stopping}
+                    onClick={() => void stopReply()}
+                  >
                     Stop
                   </InputGroupButton>
                 ) : (
                   <InputGroupButton
                     type="submit"
                     variant="default"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || stopping}
                   >
                     Send
                   </InputGroupButton>
@@ -134,17 +254,19 @@ export function ChatConversation({ chatId }: { chatId: string }) {
               </InputGroupAddon>
             </InputGroup>
             <FieldError id="chat-message-error" errors={[errors.text]} />
-            {error && (
+            {(notice || error) && (
               <div className="flex items-center gap-2">
-                <FieldError>{error.message}</FieldError>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void regenerate()}
-                >
-                  Retry
-                </Button>
+                <FieldError>{notice || error?.message}</FieldError>
+                {!isResponding && latestUser && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void retryReply()}
+                  >
+                    Retry
+                  </Button>
+                )}
               </div>
             )}
           </Field>

@@ -29,3 +29,26 @@ branch. For local development, use `.env.local`.
 Import `db` from `@/lib/db` in server-side code. Define application tables in
 `lib/db/schema.ts` and run `npm run db:push` to sync the schema to the branch
 identified by `DATABASE_URL_UNPOOLED`.
+
+## Railway deployment
+
+Build the `ai-teammates` service with `npm run build` on Node.js 22 or newer.
+Set its pre-deploy command to `npm run workflow:bootstrap` and its start
+command to `npm run start:railway`. The bootstrap command uses the
+`@workflow/world-postgres` version installed from the lockfile and can run
+on each deploy.
+
+Set these Railway service variables alongside the existing Neon and Clerk
+credentials:
+
+```dotenv
+WORKFLOW_TARGET_WORLD=@workflow/world-postgres
+WORKFLOW_POSTGRES_URL=${{DATABASE_URL_UNPOOLED}}
+WORKFLOW_POSTGRES_WORKER_CONCURRENCY=5
+GOOGLE_GENERATIVE_AI_API_KEY=<Gemini API key>
+```
+
+Keep `PORT` assigned by Railway and route the public domain to that port.
+The public proxy reserves `/.well-known/workflow/` for internal use. The
+worker sends queue requests directly to Next.js on `localhost:3001`.
+Use `npm run dev` with `WORKFLOW_TARGET_WORLD` unset for Local World.

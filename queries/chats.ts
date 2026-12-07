@@ -1,7 +1,7 @@
 import "server-only"
 
 import { auth } from "@clerk/nextjs/server"
-import { and, asc, eq, isNotNull, or, sql } from "drizzle-orm"
+import { and, asc, eq, sql } from "drizzle-orm"
 
 import { db } from "@/lib/db"
 import { bots, chatMembers, chats } from "@/lib/db/schema"
@@ -23,8 +23,7 @@ export function firstChatBot(userId: string) {
     .as("first_bot")
 }
 
-export async function getChat(chatId: string) {
-  const { userId } = await auth.protect()
+export async function getDirectChat(chatId: string, userId: string) {
   const firstBot = firstChatBot(userId)
 
   const [chat] = await db
@@ -39,14 +38,19 @@ export async function getChat(chatId: string) {
       },
     })
     .from(chats)
-    .leftJoinLateral(firstBot, sql`true`)
+    .innerJoinLateral(firstBot, sql`true`)
     .where(
       and(
         eq(chats.id, chatId),
         eq(chats.userid, userId),
-        or(eq(chats.kind, "group"), isNotNull(firstBot.id))
+        eq(chats.kind, "direct")
       )
     )
 
   return chat
+}
+
+export async function getChat(chatId: string) {
+  const { userId } = await auth.protect()
+  return getDirectChat(chatId, userId)
 }
