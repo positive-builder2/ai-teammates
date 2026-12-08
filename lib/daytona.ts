@@ -1,8 +1,54 @@
 import "server-only"
 
-import { Daytona } from "@daytona/sdk"
+import { Daytona, DaytonaGoneError, DaytonaNotFoundError } from "@daytona/sdk"
 
 const daytona = new Daytona()
+const noVncPort = 6080
+const desktopUrlLifetimeSeconds = 15 * 60
+
+export async function getBotDesktop(sandboxId: string) {
+  try {
+    const sandbox = await daytona.v0.get(sandboxId)
+    switch (sandbox.state) {
+      case "destroyed":
+      case "destroying":
+        return { status: "missing" } as const
+      case "stopped":
+      case "stopping":
+      case "archived":
+      case "archiving":
+      case "paused":
+      case "pausing":
+        return { status: "stopped" } as const
+      case "started":
+        break
+      default:
+        return { status: "disconnected" } as const
+    }
+
+    const { computerUse } = sandbox
+    if (!(await computerUse.getProcessStatus("novnc")).running) {
+      await computerUse.start()
+    }
+
+    const expiresAt = Date.now() + desktopUrlLifetimeSeconds * 1000
+    const preview = await sandbox.getSignedPreviewUrl(
+      noVncPort,
+      desktopUrlLifetimeSeconds
+    )
+    const url = new URL("/websockify", preview.url)
+    url.protocol = "wss:"
+    return { status: "ready", url: url.href, expiresAt } as const
+  } catch (error) {
+    if (
+      error instanceof DaytonaNotFoundError ||
+      error instanceof DaytonaGoneError
+    ) {
+      return { status: "missing" } as const
+    }
+    return { status: "disconnected" } as const
+  }
+}
 
 export async function connectBotSandbox(sandboxId: string) {
   const sandbox = await daytona.v0.get(sandboxId)

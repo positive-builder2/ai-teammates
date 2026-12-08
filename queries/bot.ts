@@ -1,31 +1,52 @@
 import "server-only"
 
 import { auth } from "@clerk/nextjs/server"
-import { and, asc, desc, eq, isNotNull, or, sql } from "drizzle-orm"
+import { and, asc, desc, eq, gt, or, sql } from "drizzle-orm"
 
 import { db } from "@/lib/db"
-import { chats } from "@/lib/db/schema"
-import { firstChatBot } from "@/queries/chats"
+import { bots, chatMembers, chats } from "@/lib/db/schema"
+
+export async function getUserBots() {
+  const { userId } = await auth.protect()
+  return db
+    .select({ id: bots.id, name: bots.name, avatar: bots.avatar })
+    .from(bots)
+    .where(eq(bots.userid, userId))
+    .orderBy(asc(bots.name), asc(bots.id))
+}
 
 export async function getUserChats() {
   const { userId } = await auth.protect()
 
-  const firstBot = firstChatBot(userId)
+  const membership = db
+    .select({
+      members: sql<{ id: string; name: string; avatar: string }[]>`
+        coalesce(json_agg(json_build_object(
+          'id', ${bots.id}, 'name', ${bots.name}, 'avatar', ${bots.avatar}
+        ) order by ${chatMembers.joinedAt}, ${chatMembers.botId}), '[]')
+      `.as("members"),
+      count: sql<number>`count(*)`.as("member_count"),
+    })
+    .from(chatMembers)
+    .innerJoin(bots, eq(bots.id, chatMembers.botId))
+    .where(and(eq(chatMembers.chatId, chats.id), eq(bots.userid, userId)))
+    .as("membership")
 
   return db
     .select({
       id: chats.id,
+      kind: chats.kind,
       name: chats.name,
       lastMessagePreview: chats.lastMessagePreview,
       lastMessageAt: chats.lastMessageAt,
-      bot: { name: firstBot.name, avatar: firstBot.avatar },
+      members: membership.members,
     })
     .from(chats)
-    .leftJoinLateral(firstBot, sql`true`)
+    .innerJoinLateral(membership, sql`true`)
     .where(
       and(
         eq(chats.userid, userId),
-        or(eq(chats.kind, "group"), isNotNull(firstBot.id))
+        or(eq(chats.kind, "group"), gt(membership.count, 0))
       )
     )
     .orderBy(desc(chats.lastMessageAt), asc(chats.id))

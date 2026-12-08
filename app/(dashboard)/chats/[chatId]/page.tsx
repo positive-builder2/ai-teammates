@@ -1,16 +1,11 @@
-import type { UIMessage } from "ai"
 import { notFound } from "next/navigation"
 
 import {
+  ChatDesktopLayout,
   ChatDesktopProvider,
-  ChatDesktopWhenOpen,
 } from "@/components/chat-desktop"
 import { ChatHeader } from "@/components/chat-header"
-import {
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-} from "@/components/ui/resizable"
+import type { ChatMessage } from "@/lib/chat-message"
 import { loadChatTurns } from "@/lib/db/chat-messages"
 import { getChat } from "@/queries/chats"
 
@@ -27,11 +22,12 @@ export default async function Page({
   if (!chat) notFound()
 
   const turns = await loadChatTurns(chat.id)
-  const messages = turns.flatMap<UIMessage>(
-    ({ messageId, userText, assistantText }) => [
+  const messages = turns.flatMap<ChatMessage>(
+    ({ messageId, userText, assistantText, attempt }) => [
       {
         id: messageId,
         role: "user",
+        metadata: attempt?.botId ? { botId: attempt.botId } : undefined,
         parts: [{ type: "text", text: userText }],
       },
       ...(assistantText
@@ -39,6 +35,7 @@ export default async function Page({
             {
               id: `reply-${messageId}`,
               role: "assistant" as const,
+              metadata: attempt?.botId ? { botId: attempt.botId } : undefined,
               parts: [{ type: "text" as const, text: assistantText }],
             },
           ]
@@ -46,39 +43,41 @@ export default async function Page({
     ]
   )
   const latestAttempt = turns.at(-1)?.attempt
-  const desktopPanelId = `chat-desktop-${chat.id}`
+  const desktopPanelId =
+    chat.kind === "direct" ? `chat-desktop-${chat.id}` : undefined
+  const conversation = (
+    <div className="flex h-full min-h-0 flex-col">
+      <ChatHeader chat={chat} desktopPanelId={desktopPanelId} />
+      <ChatConversation
+        key={chat.id}
+        chatId={chat.id}
+        groupBots={
+          chat.kind === "group"
+            ? chat.members.map(({ id, name, avatar }) => ({ id, name, avatar }))
+            : undefined
+        }
+        initialMessages={messages}
+        pendingRequestId={
+          latestAttempt?.status === "pending"
+            ? latestAttempt.requestId
+            : undefined
+        }
+        initialReplyStatus={latestAttempt?.status}
+      />
+    </div>
+  )
 
   return (
     <div className="h-dvh min-h-0">
-      <ChatDesktopProvider key={chat.id}>
-        <ResizablePanelGroup orientation="horizontal">
-          <ResizablePanel id="chat">
-            <div className="flex h-full min-h-0 flex-col">
-              <ChatHeader chat={chat} desktopPanelId={desktopPanelId} />
-              <ChatConversation
-                key={chat.id}
-                chatId={chat.id}
-                initialMessages={messages}
-                pendingRequestId={
-                  latestAttempt?.status === "pending"
-                    ? latestAttempt.requestId
-                    : undefined
-                }
-                initialReplyStatus={latestAttempt?.status}
-              />
-            </div>
-          </ResizablePanel>
-          <ChatDesktopWhenOpen>
-            <ResizableHandle aria-label="Resize desktop panel" />
-            <ResizablePanel
-              id={desktopPanelId}
-              defaultSize="35%"
-              minSize="20%"
-              maxSize="60%"
-            />
-          </ChatDesktopWhenOpen>
-        </ResizablePanelGroup>
-      </ChatDesktopProvider>
+      {desktopPanelId ? (
+        <ChatDesktopProvider key={chat.id}>
+          <ChatDesktopLayout chatId={chat.id} panelId={desktopPanelId}>
+            {conversation}
+          </ChatDesktopLayout>
+        </ChatDesktopProvider>
+      ) : (
+        conversation
+      )}
     </div>
   )
 }

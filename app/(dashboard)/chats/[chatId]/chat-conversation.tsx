@@ -3,7 +3,7 @@
 import { useChat } from "@ai-sdk/react"
 import { WorkflowChatTransport } from "@ai-sdk/workflow/client"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { getToolName, isToolUIPart, type UIMessage } from "ai"
+import { getToolName, isToolUIPart } from "ai"
 import { useRouter } from "next/navigation"
 import { useMemo, useRef, useState } from "react"
 import { useForm } from "react-hook-form"
@@ -22,7 +22,8 @@ import {
   MessageContent,
   MessageResponse,
 } from "@/components/ai-elements/message"
-import { ChatToolCalls } from "@/components/chat"
+import { ChatBotSelector, ChatToolCalls } from "@/components/chat"
+import { ChatAvatar } from "@/components/chat-avatar"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -36,21 +37,28 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from "@/components/ui/input-group"
-import { chatMessageSchema } from "@/lib/chat-message"
+import { chatMessageSchema, type ChatMessage } from "@/lib/chat-message"
 
 export function ChatConversation({
   chatId,
+  groupBots,
   initialMessages,
   pendingRequestId,
   initialReplyStatus,
 }: {
   chatId: string
-  initialMessages: UIMessage[]
+  groupBots?: { id: string; name: string; avatar: string }[]
+  initialMessages: ChatMessage[]
   pendingRequestId?: string
   initialReplyStatus?: "pending" | "completed" | "stopped" | "failed"
 }) {
   const router = useRouter()
   const [requestId, setRequestId] = useState(pendingRequestId)
+  const [botId, setBotId] = useState(
+    initialMessages.findLast((message) => message.role === "user")?.metadata
+      ?.botId
+  )
+  const recipient = groupBots?.find((bot) => bot.id === botId)
   const sending = useRef(false)
   const [resumeOnMount] = useState(!!pendingRequestId)
   const [stopping, setStopping] = useState(false)
@@ -63,7 +71,7 @@ export function ChatConversation({
   )
   const transport = useMemo(() => {
     const replyApi = `/api/chat/${chatId}/replies`
-    const transport = new WorkflowChatTransport({
+    const transport = new WorkflowChatTransport<ChatMessage>({
       api: replyApi,
       prepareSendMessagesRequest: ({
         id,
@@ -82,6 +90,7 @@ export function ChatConversation({
                   chatId: id,
                   trigger,
                   messageId: message?.id,
+                  metadata: message?.metadata,
                   text: message?.parts.find((part) => part.type === "text")
                     ?.text,
                 },
@@ -97,7 +106,7 @@ export function ChatConversation({
     return Object.assign(transport, { resumeStreamIsReplay: true })
   }, [chatId, requestId])
   const { messages, sendMessage, status, error, stop, regenerate, clearError } =
-    useChat({
+    useChat<ChatMessage>({
       id: chatId,
       messages: initialMessages,
       resume: resumeOnMount,
@@ -119,7 +128,13 @@ export function ChatConversation({
   const latestUser = messages.findLast((message) => message.role === "user")
 
   async function submit({ text }: { text: string }) {
-    if (sending.current || isResponding || stopping) return
+    if (
+      sending.current ||
+      isResponding ||
+      stopping ||
+      (groupBots && !recipient)
+    )
+      return
 
     sending.current = true
     const id = crypto.randomUUID()
@@ -127,7 +142,12 @@ export function ChatConversation({
     setNotice("")
     reset()
     try {
-      await sendMessage({ id, role: "user", parts: [{ type: "text", text }] })
+      await sendMessage({
+        id,
+        role: "user",
+        parts: [{ type: "text", text }],
+        metadata: recipient ? { botId: recipient.id } : undefined,
+      })
     } finally {
       sending.current = false
     }
@@ -187,10 +207,19 @@ export function ChatConversation({
                 isToolUIPart(part) && getToolName(part) !== "view_screen"
             )
             if (!text && !hasVisibleCalls) return null
+            const author = groupBots?.find(
+              (bot) => bot.id === message.metadata?.botId
+            )
 
             return (
               <Message key={message.id} from={message.role}>
                 <MessageContent>
+                  {message.role === "assistant" && author && (
+                    <div className="flex items-center gap-2 text-sm font-medium">
+                      <ChatAvatar seed={author.avatar} className="size-5" />
+                      {author.name}
+                    </div>
+                  )}
                   {message.role === "assistant" && (
                     <ChatToolCalls parts={message.parts} />
                   )}
@@ -243,6 +272,13 @@ export function ChatConversation({
                 {...register("text")}
               />
               <InputGroupAddon align="block-end" className="justify-end">
+                {groupBots && (
+                  <ChatBotSelector
+                    bots={groupBots}
+                    botId={recipient?.id}
+                    onSelect={setBotId}
+                  />
+                )}
                 {isResponding ? (
                   <InputGroupButton
                     type="button"
@@ -255,7 +291,11 @@ export function ChatConversation({
                   <InputGroupButton
                     type="submit"
                     variant="default"
-                    disabled={isSubmitting || stopping}
+                    disabled={
+                      isSubmitting ||
+                      stopping ||
+                      (groupBots !== undefined && !recipient)
+                    }
                   >
                     Send
                   </InputGroupButton>

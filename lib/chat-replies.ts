@@ -123,7 +123,13 @@ export function replyStream(attempt: ReplyAttempt, startIndex = 0) {
       new TransformStream<UIMessageChunk, UIMessageChunk>({
         async transform(chunk, controller) {
           if (chunk.type === "start") {
-            chunk = { ...chunk, messageId: `reply-${attempt.messageId}` }
+            chunk = {
+              ...chunk,
+              messageId: `reply-${attempt.messageId}`,
+              ...(attempt.botId && {
+                messageMetadata: { botId: attempt.botId },
+              }),
+            }
           }
           if (chunk.type === "finish") {
             try {

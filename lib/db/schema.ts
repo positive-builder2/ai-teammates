@@ -107,6 +107,7 @@ export const chatReplyAttempts = pgTable(
     chatId: text("chat_id").notNull(),
     messageId: text("message_id").notNull(),
     requestId: text("request_id").notNull(),
+    botId: text("bot_id"),
     runId: text("run_id").unique(),
     status: chatReplyStatus().notNull().default("pending"),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -115,6 +116,8 @@ export const chatReplyAttempts = pgTable(
   },
   (table) => [
     foreignKey({
+      // Match the name PostgreSQL truncated to its identifier limit.
+      name: "chat_reply_attempts_chat_id_message_id_chat_turns_chat_id_messa",
       columns: [table.chatId, table.messageId],
       foreignColumns: [chatTurns.chatId, chatTurns.messageId],
     }).onDelete("cascade"),

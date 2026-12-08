@@ -2,7 +2,7 @@ import { auth } from "@clerk/nextjs/server"
 
 import { cancelReplyRun } from "@/lib/chat-replies"
 import { endPendingReply, findReplyAttempt } from "@/lib/db/chat-messages"
-import { getDirectChat } from "@/queries/chats"
+import { getOwnedChat } from "@/queries/chats"
 
 export async function POST(
   _request: Request,
@@ -12,7 +12,7 @@ export async function POST(
   if (!userId) return new Response(null, { status: 401 })
 
   const { chatId, replyId } = await params
-  if (!(await getDirectChat(chatId, userId)))
+  if (!(await getOwnedChat(chatId, userId)))
     return new Response(null, { status: 404 })
 
   let attempt = await findReplyAttempt(chatId, replyId)

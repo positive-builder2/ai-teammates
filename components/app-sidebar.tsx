@@ -9,6 +9,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 
 import { BotDialog } from "@/components/bot-dialog"
 import { ChatAvatar } from "@/components/chat-avatar"
+import { GroupChatAvatar } from "@/components/group-chat-avatar"
+import { GroupChatDialog } from "@/components/group-chat-dialog"
 import { Button } from "@/components/ui/button"
 import {
   Command,
@@ -42,14 +44,16 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { cn } from "@/lib/utils"
-import type { getUserChats } from "@/queries/bot"
+import type { getUserBots, getUserChats } from "@/queries/bot"
 
 type SidebarChat = Awaited<ReturnType<typeof getUserChats>>[number] & {
   lastMessageAge: string
 }
 
 function chatName(chat: SidebarChat) {
-  return chat.name ?? chat.bot?.name ?? "Untitled chat"
+  return chat.kind === "group"
+    ? (chat.name ?? "Group chat")
+    : (chat.members[0]?.name ?? "Untitled chat")
 }
 
 function chatHref(chatId: string) {
@@ -59,8 +63,12 @@ function chatHref(chatId: string) {
 function ChatSummary({ chat }: { chat: SidebarChat }) {
   return (
     <>
-      <ChatAvatar seed={chat.bot?.avatar ?? chat.id} />
-      <span className="grid min-w-0 flex-1 gap-0.5">
+      {chat.kind === "group" ? (
+        <GroupChatAvatar members={chat.members} />
+      ) : (
+        <ChatAvatar seed={chat.members[0]?.avatar ?? chat.id} />
+      )}
+      <span data-chat-summary className="grid min-w-0 flex-1 gap-0.5">
         <span className="flex min-w-0 items-baseline justify-between gap-2">
           <span className="truncate font-medium">{chatName(chat)}</span>
           <time
@@ -82,14 +90,21 @@ function ChatSummary({ chat }: { chat: SidebarChat }) {
 
 const subscribeToPlatform = () => () => {}
 
-export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
+export function AppSidebar({
+  chats,
+  bots,
+}: {
+  chats: SidebarChat[]
+  bots: Awaited<ReturnType<typeof getUserBots>>
+}) {
   const router = useRouter()
   const { chatId: activeChatId } = useParams<{ chatId?: string }>()
   const { isMobile, state } = useSidebar()
   const isCollapsed = state === "collapsed" && !isMobile
   const createMenuTrigger = useRef<HTMLButtonElement>(null)
-  const openBotAfterMenu = useRef(false)
+  const dialogAfterMenu = useRef<"bot" | "group" | null>(null)
   const [botDialogHandle] = useState(() => Dialog.createHandle())
+  const [groupDialogHandle] = useState(() => Dialog.createHandle())
   const [searchHandle] = useState(() => Dialog.createHandle())
   const shortcut = useSyncExternalStore(
     subscribeToPlatform,
@@ -106,7 +121,8 @@ export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
         event.shiftKey ||
         event.key.toLowerCase() !== "k" ||
         !(event.metaKey || event.ctrlKey) ||
-        botDialogHandle.isOpen
+        botDialogHandle.isOpen ||
+        groupDialogHandle.isOpen
       ) {
         return
       }
@@ -117,7 +133,7 @@ export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
 
     window.addEventListener("keydown", openSearch)
     return () => window.removeEventListener("keydown", openSearch)
-  }, [botDialogHandle, searchHandle])
+  }, [botDialogHandle, groupDialogHandle, searchHandle])
 
   return (
     <>
@@ -125,9 +141,11 @@ export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
         <SidebarHeader className="group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-1">
           <DropdownMenu
             onOpenChangeComplete={(open) => {
-              if (open || !openBotAfterMenu.current) return
-              openBotAfterMenu.current = false
-              botDialogHandle.open(null)
+              if (open) return
+              const dialog = dialogAfterMenu.current
+              dialogAfterMenu.current = null
+              if (dialog === "bot") botDialogHandle.open(null)
+              if (dialog === "group") groupDialogHandle.open(null)
             }}
           >
             <DropdownMenuTrigger
@@ -149,20 +167,29 @@ export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
               <DropdownMenuGroup>
                 <DropdownMenuItem
                   onClick={() => {
-                    openBotAfterMenu.current = true
+                    dialogAfterMenu.current = "bot"
                   }}
                 >
                   <PlusIcon aria-hidden="true" />
                   Create a new bot
                 </DropdownMenuItem>
-                <DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => {
+                    dialogAfterMenu.current = "group"
+                  }}
+                >
                   <UsersIcon aria-hidden="true" />
-                  Create group chat
+                  Create a group chat
                 </DropdownMenuItem>
               </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
           <BotDialog handle={botDialogHandle} finalFocus={createMenuTrigger} />
+          <GroupChatDialog
+            bots={bots}
+            handle={groupDialogHandle}
+            finalFocus={createMenuTrigger}
+          />
           <DialogTrigger
             handle={searchHandle}
             render={
@@ -199,14 +226,16 @@ export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
                   <SidebarMenuItem key={chat.id}>
                     <SidebarMenuButton
                       isActive={chat.id === activeChatId}
-                      aria-current={chat.id === activeChatId ? "page" : undefined}
+                      aria-current={
+                        chat.id === activeChatId ? "page" : undefined
+                      }
                       render={
                         <Link href={chatHref(chat.id)} prefetch={false} />
                       }
                       size="lg"
                       aria-label={isCollapsed ? chatName(chat) : undefined}
                       tooltip={isCollapsed ? chatName(chat) : undefined}
-                      className="h-auto min-h-12 group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:min-h-0 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:[&>span]:hidden"
+                      className="h-auto min-h-12 group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:min-h-0 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:[&>[data-chat-summary]]:hidden"
                     >
                       <ChatSummary chat={chat} />
                     </SidebarMenuButton>

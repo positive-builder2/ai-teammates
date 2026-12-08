@@ -12,6 +12,7 @@ export async function loadChatTurns(chatId: string) {
     .select({
       status: chatReplyAttempts.status,
       requestId: chatReplyAttempts.requestId,
+      botId: chatReplyAttempts.botId,
     })
     .from(chatReplyAttempts)
     .where(
@@ -32,6 +33,7 @@ export async function loadChatTurns(chatId: string) {
       attempt: {
         status: latestAttempt.status,
         requestId: latestAttempt.requestId,
+        botId: latestAttempt.botId,
       },
     })
     .from(chatTurns)
@@ -72,13 +74,14 @@ export async function findPendingReply(chatId: string) {
 export async function saveUserTurn(
   chatId: string,
   messageId: string,
-  text: string
+  text: string,
+  botId?: string
 ) {
   const [, [attempt]] = await db.batch([
     db.insert(chatTurns).values({ chatId, messageId, userText: text }),
     db
       .insert(chatReplyAttempts)
-      .values({ chatId, messageId, requestId: messageId })
+      .values({ chatId, messageId, requestId: messageId, botId })
       .returning(),
     db
       .update(chats)
@@ -108,9 +111,15 @@ export async function retryUserTurn(
     .as("latest_turn")
 
   await db.execute(sql`
-    INSERT INTO ${chatReplyAttempts} (chat_id, message_id, request_id)
-    SELECT ${chatId}, ${latestTurn.messageId}, ${requestId}
+    INSERT INTO ${chatReplyAttempts} (chat_id, message_id, request_id, bot_id)
+    SELECT ${chatId}, ${latestTurn.messageId}, ${requestId}, previous.bot_id
     FROM ${latestTurn}
+    INNER JOIN LATERAL (
+      SELECT bot_id FROM ${chatReplyAttempts}
+      WHERE chat_id = ${chatId} AND message_id = ${latestTurn.messageId}
+      ORDER BY id DESC
+      LIMIT 1
+    ) previous ON true
     WHERE ${latestTurn.messageId} = ${messageId}
       AND ${latestTurn.assistantText} IS NULL
     ON CONFLICT DO NOTHING

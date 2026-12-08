@@ -1,8 +1,58 @@
 "use client"
 
-import { createContext, useContext, useState, type ReactNode } from "react"
+import type RFB from "@novnc/novnc"
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
 
 import { Button } from "@/components/ui/button"
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@/components/ui/empty"
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@/components/ui/resizable"
+import { Spinner } from "@/components/ui/spinner"
+import { useIsMobile } from "@/hooks/use-mobile"
+import type { getBotDesktop } from "@/lib/daytona"
+
+type DesktopResponse =
+  Awaited<ReturnType<typeof getBotDesktop>> | { status: "unavailable" }
+
+type DesktopStatus =
+  | Exclude<DesktopResponse["status"], "ready">
+  | "loading"
+  | "connected"
+  | "expired"
+  | "denied"
+
+const desktopMessages = {
+  disconnected: [
+    "Desktop disconnected",
+    "Could not connect to the Daytona desktop.",
+  ],
+  stopped: [
+    "Sandbox stopped",
+    "Ask the bot to use its desktop, then reconnect.",
+  ],
+  missing: ["Sandbox missing", "Daytona could not find this bot’s sandbox."],
+  unavailable: [
+    "Desktop unavailable",
+    "This bot has no Daytona sandbox configured. Azure desktop access is unavailable.",
+  ],
+  denied: ["Desktop unavailable", "You don’t have access to this desktop."],
+  expired: ["Desktop link expired", "Reconnect to get a fresh link."],
+}
 
 const ChatDesktopContext = createContext<{
   open: boolean
@@ -52,7 +102,174 @@ export function ChatDesktopToggle({
   )
 }
 
-export function ChatDesktopWhenOpen({ children }: { children: ReactNode }) {
+export function ChatDesktopLayout({
+  chatId,
+  panelId,
+  children,
+}: {
+  chatId: string
+  panelId: string
+  children: ReactNode
+}) {
   const { open } = useChatDesktop()
-  return open ? children : null
+  const isMobile = useIsMobile()
+
+  return (
+    <ResizablePanelGroup orientation={isMobile ? "vertical" : "horizontal"}>
+      <ResizablePanel id="chat">{children}</ResizablePanel>
+      {open && (
+        <>
+          <ResizableHandle withHandle aria-label="Resize desktop panel" />
+          <ResizablePanel
+            id={panelId}
+            defaultSize={isMobile ? "45%" : "35%"}
+            minSize="20%"
+            maxSize={isMobile ? "55%" : "60%"}
+          >
+            <ChatDesktopViewer chatId={chatId} />
+          </ResizablePanel>
+        </>
+      )}
+    </ResizablePanelGroup>
+  )
+}
+
+function ChatDesktopViewer({ chatId }: { chatId: string }) {
+  const screen = useRef<HTMLDivElement>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [status, setStatus] = useState<DesktopStatus>("loading")
+
+  useEffect(() => {
+    const target = screen.current
+    const controller = new AbortController()
+    let rfb: RFB | undefined
+    let expiresTimer: number | undefined
+    let connectTimer: number | undefined
+
+    function closeViewer() {
+      window.clearTimeout(expiresTimer)
+      window.clearTimeout(connectTimer)
+      rfb?.removeEventListener("connect", onConnect)
+      rfb?.removeEventListener("disconnect", onDisconnect)
+      rfb?.removeEventListener("credentialsrequired", onDisconnect)
+      rfb?.disconnect()
+      rfb = undefined
+    }
+
+    function onDisconnect() {
+      closeViewer()
+      setStatus("disconnected")
+    }
+
+    function onConnect() {
+      window.clearTimeout(connectTimer)
+      target?.querySelector("canvas")?.setAttribute("tabindex", "0")
+      setStatus("connected")
+    }
+
+    async function connect() {
+      try {
+        const response = await fetch(
+          `/api/chat/${encodeURIComponent(chatId)}/desktop`,
+          { method: "POST", signal: controller.signal }
+        )
+        if (response.status === 401 || response.status === 404) {
+          if (!controller.signal.aborted) setStatus("denied")
+          return
+        }
+        if (!response.ok) throw new Error("Desktop request failed.")
+        const result: DesktopResponse = await response.json()
+        if (controller.signal.aborted) return
+        if (result.status !== "ready") {
+          setStatus(result.status)
+          return
+        }
+
+        const { default: RFB } = await import("@novnc/novnc")
+        if (controller.signal.aborted || !target) return
+
+        rfb = new RFB(target, result.url, {
+          shared: true,
+          wsProtocols: ["binary"],
+        })
+        rfb.scaleViewport = true
+        rfb.addEventListener("connect", onConnect)
+        rfb.addEventListener("disconnect", onDisconnect)
+        rfb.addEventListener("credentialsrequired", onDisconnect)
+        connectTimer = window.setTimeout(onDisconnect, 20_000)
+        expiresTimer = window.setTimeout(
+          () => {
+            closeViewer()
+            setStatus("expired")
+          },
+          Math.max(0, result.expiresAt - Date.now())
+        )
+      } catch {
+        if (!controller.signal.aborted) onDisconnect()
+      }
+    }
+
+    void connect()
+    return () => {
+      controller.abort()
+      closeViewer()
+    }
+  }, [attempt, chatId])
+
+  const canReconnect =
+    status === "connected" ||
+    status === "disconnected" ||
+    status === "stopped" ||
+    status === "expired"
+
+  return (
+    <section
+      aria-label="Bot desktop"
+      className="flex h-full min-h-0 min-w-0 flex-col"
+    >
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3">
+        <h2 className="text-sm font-medium">Desktop</h2>
+        {canReconnect && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={() => {
+              setStatus("loading")
+              setAttempt((attempt) => attempt + 1)
+            }}
+          >
+            Reconnect
+          </Button>
+        )}
+      </div>
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={screen}
+          role="group"
+          aria-label="Live bot desktop"
+          className="absolute inset-0 overflow-hidden focus-within:ring-1 focus-within:ring-ring focus-within:ring-inset"
+        />
+        {status !== "connected" && (
+          <div className="absolute inset-0 flex overflow-auto bg-background">
+            <Empty className="m-auto flex-none p-3" role="status">
+              {status === "loading" ? (
+                <>
+                  <Spinner aria-hidden="true" />
+                  <EmptyTitle>Connecting to desktop…</EmptyTitle>
+                </>
+              ) : (
+                <EmptyHeader>
+                  <EmptyTitle>{desktopMessages[status][0]}</EmptyTitle>
+                  <EmptyDescription>
+                    {desktopMessages[status][1]}
+                  </EmptyDescription>
+                </EmptyHeader>
+              )}
+            </Empty>
+          </div>
+        )}
+      </div>
+    </section>
+  )
 }

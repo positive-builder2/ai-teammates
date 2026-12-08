@@ -3,13 +3,29 @@
 import { getToolName, isToolUIPart, type UIMessage } from "ai"
 import {
   FileTextIcon,
+  CheckIcon,
+  ChevronDownIcon,
   MonitorIcon,
   MousePointer2Icon,
   TerminalIcon,
 } from "lucide-react"
 import Image from "next/image"
+import { useState } from "react"
 
+import {
+  ModelSelector,
+  ModelSelectorContent,
+  ModelSelectorEmpty,
+  ModelSelectorGroup,
+  ModelSelectorInput,
+  ModelSelectorItem,
+  ModelSelectorList,
+  ModelSelectorName,
+  ModelSelectorTrigger,
+} from "@/components/ai-elements/model-selector"
 import { ToolInput, ToolOutput } from "@/components/ai-elements/tool"
+import { ChatAvatar } from "@/components/chat-avatar"
+import { InputGroupButton } from "@/components/ui/input-group"
 import {
   Trace,
   TraceCollapsible,
@@ -19,6 +35,59 @@ import {
   TraceLine,
   TraceTitle,
 } from "@/components/ui/trace"
+
+export function ChatBotSelector({
+  bots,
+  botId,
+  onSelect,
+}: {
+  bots: { id: string; name: string; avatar: string }[]
+  botId?: string
+  onSelect: (botId: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const selected = bots.find((bot) => bot.id === botId)
+
+  return (
+    <ModelSelector open={open} onOpenChange={setOpen}>
+      <ModelSelectorTrigger
+        disabled={!bots.length}
+        render={<InputGroupButton type="button" className="mr-auto min-w-0" />}
+        aria-label={selected ? `Talk to ${selected.name}` : "Choose a bot"}
+      >
+        {selected && <ChatAvatar seed={selected.avatar} className="size-4" />}
+        <span className="truncate">
+          {selected?.name ??
+            (bots.length ? "Choose a bot" : "No bots available")}
+        </span>
+        <ChevronDownIcon data-icon="inline-end" aria-hidden="true" />
+      </ModelSelectorTrigger>
+      <ModelSelectorContent title="Choose a bot">
+        <ModelSelectorInput placeholder="Find a bot…" aria-label="Find a bot" />
+        <ModelSelectorList>
+          <ModelSelectorEmpty>No bots found.</ModelSelectorEmpty>
+          <ModelSelectorGroup>
+            {bots.map((bot) => (
+              <ModelSelectorItem
+                key={bot.id}
+                value={bot.id}
+                keywords={[bot.name]}
+                onSelect={() => {
+                  onSelect(bot.id)
+                  setOpen(false)
+                }}
+              >
+                <ChatAvatar seed={bot.avatar} className="size-5" />
+                <ModelSelectorName>{bot.name}</ModelSelectorName>
+                {bot.id === botId && <CheckIcon aria-label="Current bot" />}
+              </ModelSelectorItem>
+            ))}
+          </ModelSelectorGroup>
+        </ModelSelectorList>
+      </ModelSelectorContent>
+    </ModelSelector>
+  )
+}
 
 const desktopTitles: Record<string, string> = {
   click: "Click",

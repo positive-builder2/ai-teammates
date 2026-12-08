@@ -6,7 +6,7 @@ import {
   replyStream,
 } from "@/lib/chat-replies"
 import { findReplyAttempt } from "@/lib/db/chat-messages"
-import { getDirectChat } from "@/queries/chats"
+import { getOwnedChat } from "@/queries/chats"
 
 export async function GET(
   request: Request,
@@ -16,7 +16,7 @@ export async function GET(
   if (!userId) return new Response(null, { status: 401 })
 
   const { chatId, replyId } = await params
-  if (!(await getDirectChat(chatId, userId)))
+  if (!(await getOwnedChat(chatId, userId)))
     return new Response(null, { status: 404 })
 
   const startIndex = Number(

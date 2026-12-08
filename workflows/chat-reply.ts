@@ -30,7 +30,7 @@ async function prepareReply(
   if (attempt?.status !== "pending") return null
 
   const [bot, messages] = await Promise.all([
-    getChatReplyBot(attempt.chatId),
+    getChatReplyBot(attempt.chatId, attempt.botId),
     loadReplyContext(attempt.chatId, attempt.messageId),
   ])
   if (!bot) throw new FatalError("The chat no longer has a bot.")
@@ -41,7 +41,11 @@ async function prepareReply(
     ? `${profile}\n\nFollow this saved purpose and working guidance when replying.\n${purpose}`
     : profile
 
-  return { messages, instructions, sandboxId: bot.sandboxId }
+  return {
+    messages,
+    instructions,
+    sandboxId: bot.kind === "direct" ? bot.sandboxId : null,
+  }
 }
 
 async function saveReply(attemptId: number, text: string) {

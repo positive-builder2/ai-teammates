@@ -1,7 +1,10 @@
 import { auth } from "@clerk/nextjs/server"
 import { z } from "zod"
 
-import { chatMessageSchema } from "@/lib/chat-message"
+import {
+  chatMessageMetadataSchema,
+  chatMessageSchema,
+} from "@/lib/chat-message"
 import {
   ensureReplyRun,
   refreshReplyStatus,
@@ -13,7 +16,7 @@ import {
   retryUserTurn,
   saveUserTurn,
 } from "@/lib/db/chat-messages"
-import { getDirectChat } from "@/queries/chats"
+import { getChatReplyBot, getOwnedChat } from "@/queries/chats"
 
 const chatIdSchema = z
   .string()
@@ -25,6 +28,7 @@ const requestSchema = z.discriminatedUnion("trigger", [
     trigger: z.literal("submit-message"),
     chatId: chatIdSchema,
     messageId: z.uuid(),
+    metadata: chatMessageMetadataSchema.optional(),
   }),
   z.object({
     trigger: z.literal("regenerate-message"),
@@ -44,8 +48,20 @@ export async function POST(request: Request) {
 
   const input = result.data
   const { chatId, messageId } = input
-  if (!(await getDirectChat(chatId, userId)))
-    return new Response(null, { status: 404 })
+  const chat = await getOwnedChat(chatId, userId)
+  if (!chat) return new Response(null, { status: 404 })
+
+  const botId =
+    chat.kind === "group" && input.trigger === "submit-message"
+      ? input.metadata?.botId
+      : undefined
+  if (
+    chat.kind === "group" &&
+    input.trigger === "submit-message" &&
+    (!botId || !(await getChatReplyBot(chatId, botId)))
+  ) {
+    return new Response("Choose a bot from this group.", { status: 400 })
+  }
 
   const requestId =
     input.trigger === "regenerate-message" ? input.requestId : messageId
@@ -56,7 +72,7 @@ export async function POST(request: Request) {
     if (pending) await refreshReplyStatus(pending)
     try {
       if (input.trigger === "submit-message") {
-        attempt = await saveUserTurn(chatId, messageId, input.text)
+        attempt = await saveUserTurn(chatId, messageId, input.text, botId)
       } else {
         await retryUserTurn(chatId, messageId, requestId)
       }
