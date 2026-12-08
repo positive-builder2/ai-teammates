@@ -5,6 +5,7 @@ import { and, eq, exists, sql } from "drizzle-orm"
 import { nanoid } from "nanoid"
 import { revalidatePath } from "next/cache"
 
+import { createBotSandbox, deleteBotSandbox } from "@/lib/daytona"
 import { db } from "@/lib/db"
 import { createBotSchema } from "@/lib/db/bot-validation"
 import { bots, chatMembers, chats } from "@/lib/db/schema"
@@ -21,6 +22,17 @@ export async function createBot(input: unknown): Promise<BotActionResult> {
 
   const botId = nanoid()
   const chatId = nanoid()
+  let sandboxId: string
+
+  try {
+    sandboxId = await createBotSandbox(botId)
+  } catch (error) {
+    console.error("Could not create Daytona sandbox for bot", botId, error)
+    return {
+      ok: false,
+      error: "Could not create the bot's sandbox. Try again.",
+    }
+  }
 
   try {
     await db.batch([
@@ -29,12 +41,33 @@ export async function createBot(input: unknown): Promise<BotActionResult> {
         id: botId,
         instructions: result.data.instructions || null,
         userid: userId,
+        sandboxid: sandboxId,
       }),
       db.insert(chats).values({ id: chatId, userid: userId, kind: "direct" }),
       db.insert(chatMembers).values({ chatId, botId }),
     ])
   } catch {
-    return { ok: false, error: "Could not create the bot. Try again." }
+    try {
+      // The database may have committed the batch before the response failed.
+      const [savedBot] = await db
+        .select({ id: bots.id })
+        .from(bots)
+        .where(and(eq(bots.id, botId), eq(bots.userid, userId)))
+
+      if (!savedBot) {
+        await deleteBotSandbox(sandboxId)
+        return { ok: false, error: "Could not create the bot. Try again." }
+      }
+    } catch {
+      console.error("Could not verify bot creation or clean up its sandbox", {
+        botId,
+        sandboxId,
+      })
+      return {
+        ok: false,
+        error: "Could not confirm bot creation. Refresh and check your bots.",
+      }
+    }
   }
 
   revalidatePath("/(dashboard)", "layout")
@@ -79,13 +112,21 @@ export async function deleteBot(botId: string): Promise<BotActionResult> {
 
   try {
     const ownedBot = and(eq(bots.id, botId), eq(bots.userid, userId))
+    const [bot] = await db
+      .select({ sandboxId: bots.sandboxid })
+      .from(bots)
+      .where(ownedBot)
+    if (!bot) return { ok: false, error: "Bot not found." }
+
+    if (bot.sandboxId) await deleteBotSandbox(bot.sandboxId)
+
     const botMembership = db
       .select({ one: sql`1` })
       .from(chatMembers)
       .innerJoin(bots, eq(bots.id, chatMembers.botId))
       .where(and(eq(chatMembers.chatId, chats.id), ownedBot))
 
-    const [, [deletedBot]] = await db.batch([
+    await db.batch([
       db
         .delete(chats)
         .where(
@@ -95,10 +136,8 @@ export async function deleteBot(botId: string): Promise<BotActionResult> {
             exists(botMembership)
           )
         ),
-      db.delete(bots).where(ownedBot).returning({ id: bots.id }),
+      db.delete(bots).where(ownedBot),
     ])
-
-    if (!deletedBot) return { ok: false, error: "Bot not found." }
   } catch {
     return { ok: false, error: "Could not delete the bot. Try again." }
   }

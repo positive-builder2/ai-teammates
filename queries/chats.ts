@@ -6,7 +6,7 @@ import { and, asc, eq, sql } from "drizzle-orm"
 import { db } from "@/lib/db"
 import { bots, chatMembers, chats } from "@/lib/db/schema"
 
-export function firstChatBot(userId: string) {
+export function firstChatBot(userId: string | typeof chats.userid) {
   return db
     .select({
       id: bots.id,
@@ -14,6 +14,7 @@ export function firstChatBot(userId: string) {
       avatar: bots.avatar,
       job: bots.job,
       instructions: bots.instructions,
+      sandboxId: bots.sandboxid,
     })
     .from(chatMembers)
     .innerJoin(bots, eq(bots.id, chatMembers.botId))
@@ -21,6 +22,23 @@ export function firstChatBot(userId: string) {
     .orderBy(asc(chatMembers.joinedAt), asc(chatMembers.botId))
     .limit(1)
     .as("first_bot")
+}
+
+export async function getChatReplyBot(chatId: string) {
+  const firstBot = firstChatBot(chats.userid)
+
+  const [bot] = await db
+    .select({
+      name: firstBot.name,
+      job: firstBot.job,
+      instructions: firstBot.instructions,
+      sandboxId: firstBot.sandboxId,
+    })
+    .from(chats)
+    .innerJoinLateral(firstBot, sql`true`)
+    .where(and(eq(chats.id, chatId), eq(chats.kind, "direct")))
+
+  return bot
 }
 
 export async function getDirectChat(chatId: string, userId: string) {

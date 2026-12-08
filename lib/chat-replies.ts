@@ -1,6 +1,9 @@
 import "server-only"
 
-import { createModelCallToUIChunkTransform } from "@ai-sdk/workflow"
+import {
+  createModelCallToUIChunkTransform,
+  type ModelCallStreamPart,
+} from "@ai-sdk/workflow"
 import { createUIMessageStreamResponse, type UIMessageChunk } from "ai"
 import { getRun, start } from "workflow/api"
 import {
@@ -97,6 +100,18 @@ export function replyStream(attempt: ReplyAttempt, startIndex = 0) {
 
   const run = getRun<typeof chatReply>(attempt.runId)
   const stream = run.readable
+    .pipeThrough(
+      new TransformStream<ModelCallStreamPart, ModelCallStreamPart>({
+        transform(part, controller) {
+          // Preserve the tool lifecycle and replay indexes without exposing its image.
+          controller.enqueue(
+            part.type === "tool-result" && part.toolName === "view_screen"
+              ? { ...part, output: { inspected: true } }
+              : part
+          )
+        },
+      })
+    )
     .pipeThrough(
       createModelCallToUIChunkTransform({
         uiStartIndex: startIndex,

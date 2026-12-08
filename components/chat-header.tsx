@@ -2,13 +2,17 @@ import { MonitorIcon } from "lucide-react"
 
 import { BotDialog } from "@/components/bot-dialog"
 import { ChatAvatar } from "@/components/chat-avatar"
+import { ChatDesktopToggle } from "@/components/chat-desktop"
+import { ThemeToggle } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import type { getChat } from "@/queries/chats"
 
 export function ChatHeader({
   chat,
+  desktopPanelId,
 }: {
   chat: Awaited<ReturnType<typeof getChat>>
+  desktopPanelId: string
 }) {
   const { bot } = chat
 
@@ -38,14 +42,10 @@ export function ChatHeader({
           </span>
         )}
       </h1>
-      <Button
-        type="button"
-        variant="secondary"
-        size="icon-sm"
-        aria-label="Desktop"
-      >
+      <ThemeToggle />
+      <ChatDesktopToggle panelId={desktopPanelId}>
         <MonitorIcon data-icon="inline-start" aria-hidden="true" />
-      </Button>
+      </ChatDesktopToggle>
     </header>
   )
 }

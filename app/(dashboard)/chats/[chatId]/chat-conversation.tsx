@@ -3,7 +3,7 @@
 import { useChat } from "@ai-sdk/react"
 import { WorkflowChatTransport } from "@ai-sdk/workflow/client"
 import { zodResolver } from "@hookform/resolvers/zod"
-import type { UIMessage } from "ai"
+import { getToolName, isToolUIPart, type UIMessage } from "ai"
 import { useRouter } from "next/navigation"
 import { useMemo, useRef, useState } from "react"
 import { useForm } from "react-hook-form"
@@ -22,6 +22,7 @@ import {
   MessageContent,
   MessageResponse,
 } from "@/components/ai-elements/message"
+import { ChatToolCalls } from "@/components/chat"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -179,27 +180,35 @@ export function ChatConversation({
             const text = message.parts
               .filter((part) => part.type === "text")
               .map((part) => part.text)
-              .join("")
+              .join("\n\n")
 
-            if (!text) return null
+            const hasVisibleCalls = message.parts.some(
+              (part) =>
+                isToolUIPart(part) && getToolName(part) !== "view_screen"
+            )
+            if (!text && !hasVisibleCalls) return null
 
             return (
               <Message key={message.id} from={message.role}>
                 <MessageContent>
-                  {message.role === "assistant" ? (
-                    <MessageResponse
-                      isAnimating={
-                        status === "streaming" &&
-                        message.id === messages.at(-1)?.id
-                      }
-                    >
-                      {text}
-                    </MessageResponse>
-                  ) : (
-                    <p className="wrap-break-word whitespace-pre-wrap">
-                      {text}
-                    </p>
+                  {message.role === "assistant" && (
+                    <ChatToolCalls parts={message.parts} />
                   )}
+                  {text &&
+                    (message.role === "assistant" ? (
+                      <MessageResponse
+                        isAnimating={
+                          status === "streaming" &&
+                          message.id === messages.at(-1)?.id
+                        }
+                      >
+                        {text}
+                      </MessageResponse>
+                    ) : (
+                      <p className="wrap-break-word whitespace-pre-wrap">
+                        {text}
+                      </p>
+                    ))}
                 </MessageContent>
               </Message>
             )
