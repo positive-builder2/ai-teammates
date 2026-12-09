@@ -52,3 +52,15 @@ Keep `PORT` assigned by Railway and route the public domain to that port.
 The public proxy reserves `/.well-known/workflow/` for internal use. The
 worker sends queue requests directly to Next.js on `localhost:3001`.
 Use `npm run dev` with `WORKFLOW_TARGET_WORLD` unset for Local World.
+
+## Sentry
+
+Set `NEXT_PUBLIC_SENTRY_DSN` in `.env.local` and in the Railway service before
+building. Use the DSN from the
+[Sentry project's client keys](https://idk-qq9.sentry.io/settings/projects/javascript-nextjs/keys/).
+Set `NEXT_PUBLIC_SENTRY_ENVIRONMENT` to the Railway environment name if it
+differs from `production`.
+
+Set `SENTRY_AUTH_TOKEN` as a secret Railway build variable to upload source
+maps. The Sentry build plugin uses Railway's Git commit SHA to tag releases
+and removes public source maps after upload.

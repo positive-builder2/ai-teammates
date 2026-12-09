@@ -2,6 +2,11 @@ import { auth } from "@clerk/nextjs/server"
 import { z } from "zod"
 
 import {
+  paidPlan,
+  paidPlanRequired,
+  paidPlanRequiredStatus,
+} from "@/lib/billing"
+import {
   chatMessageMetadataSchema,
   chatMessageSchema,
 } from "@/lib/chat-message"
@@ -11,12 +16,11 @@ import {
   replyStream,
 } from "@/lib/chat-replies"
 import {
-  findPendingReply,
   findReplyAttempt,
   retryUserTurn,
   saveUserTurn,
 } from "@/lib/db/chat-messages"
-import { getChatReplyBot, getOwnedChat } from "@/queries/chats"
+import { getChatReplyAdmission } from "@/queries/chats"
 
 const chatIdSchema = z
   .string()
@@ -39,8 +43,10 @@ const requestSchema = z.discriminatedUnion("trigger", [
 ])
 
 export async function POST(request: Request) {
-  const { userId } = await auth()
+  const { userId, has } = await auth()
   if (!userId) return new Response("Sign in to use chat.", { status: 401 })
+  if (!has({ plan: paidPlan }))
+    return new Response(paidPlanRequired, { status: paidPlanRequiredStatus })
 
   const result = requestSchema.safeParse(await request.json().catch(() => null))
   if (!result.success)
@@ -48,27 +54,31 @@ export async function POST(request: Request) {
 
   const input = result.data
   const { chatId, messageId } = input
-  const chat = await getOwnedChat(chatId, userId)
+  const requestId =
+    input.trigger === "regenerate-message" ? input.requestId : messageId
+  const recipientId =
+    input.trigger === "submit-message" ? input.metadata?.botId : undefined
+  const admission = await getChatReplyAdmission(
+    chatId,
+    userId,
+    requestId,
+    recipientId
+  )
+  const { chat, pending } = admission
   if (!chat) return new Response(null, { status: 404 })
 
-  const botId =
-    chat.kind === "group" && input.trigger === "submit-message"
-      ? input.metadata?.botId
-      : undefined
+  const botId = chat.kind === "group" ? recipientId : undefined
   if (
     chat.kind === "group" &&
     input.trigger === "submit-message" &&
-    (!botId || !(await getChatReplyBot(chatId, botId)))
+    !chat.hasRecipient
   ) {
     return new Response("Choose a bot from this group.", { status: 400 })
   }
 
-  const requestId =
-    input.trigger === "regenerate-message" ? input.requestId : messageId
-  let attempt = await findReplyAttempt(chatId, requestId)
+  let attempt = admission.attempt
 
   if (!attempt) {
-    const pending = await findPendingReply(chatId)
     if (pending) await refreshReplyStatus(pending)
     try {
       if (input.trigger === "submit-message") {

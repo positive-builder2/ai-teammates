@@ -2,7 +2,7 @@
 
 import { Dialog } from "@base-ui/react/dialog"
 import { UserButton } from "@clerk/nextjs"
-import { PlusIcon, SearchIcon, UsersIcon } from "lucide-react"
+import { GaugeIcon, PlusIcon, SearchIcon, UsersIcon } from "lucide-react"
 import Link from "next/link"
 import { useParams, useRouter } from "next/navigation"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
@@ -11,6 +11,7 @@ import { BotDialog } from "@/components/bot-dialog"
 import { ChatAvatar } from "@/components/chat-avatar"
 import { GroupChatAvatar } from "@/components/group-chat-avatar"
 import { GroupChatDialog } from "@/components/group-chat-dialog"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Command,
@@ -70,7 +71,10 @@ function ChatSummary({ chat }: { chat: SidebarChat }) {
       )}
       <span data-chat-summary className="grid min-w-0 flex-1 gap-0.5">
         <span className="flex min-w-0 items-baseline justify-between gap-2">
-          <span className="truncate font-medium">{chatName(chat)}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-medium">{chatName(chat)}</span>
+            {chat.kind === "group" && <Badge variant="secondary">Group</Badge>}
+          </span>
           <time
             className="shrink-0 text-xs text-muted-foreground"
             dateTime={chat.lastMessageAt.toISOString()}
@@ -229,11 +233,15 @@ export function AppSidebar({
                       aria-current={
                         chat.id === activeChatId ? "page" : undefined
                       }
-                      render={
-                        <Link href={chatHref(chat.id)} prefetch={false} />
-                      }
+                      render={<Link href={chatHref(chat.id)} />}
                       size="lg"
-                      aria-label={isCollapsed ? chatName(chat) : undefined}
+                      aria-label={
+                        isCollapsed
+                          ? chat.kind === "group"
+                            ? `${chatName(chat)}, group chat`
+                            : chatName(chat)
+                          : undefined
+                      }
                       tooltip={isCollapsed ? chatName(chat) : undefined}
                       className="h-auto min-h-12 group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:min-h-0 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:[&>[data-chat-summary]]:hidden"
                     >
@@ -271,7 +279,15 @@ export function AppSidebar({
                           "truncate ps-0 text-sm text-inherit!",
                       },
                     }}
-                  />
+                  >
+                    <UserButton.MenuItems>
+                      <UserButton.Link
+                        href="/usage"
+                        label="Usage"
+                        labelIcon={<GaugeIcon />}
+                      />
+                    </UserButton.MenuItems>
+                  </UserButton>
                 )}
               />
             </SidebarMenuItem>
@@ -302,7 +318,11 @@ export function AppSidebar({
                 <CommandItem
                   key={chat.id}
                   value={chat.id}
-                  keywords={[chatName(chat), chat.lastMessagePreview ?? ""]}
+                  keywords={[
+                    chatName(chat),
+                    chat.lastMessagePreview ?? "",
+                    chat.kind === "group" ? "group chat" : "direct chat",
+                  ]}
                   onSelect={() => {
                     searchHandle.close()
                     router.push(chatHref(chat.id))

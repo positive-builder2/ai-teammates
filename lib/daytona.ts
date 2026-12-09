@@ -1,14 +1,90 @@
 import "server-only"
 
-import { Daytona, DaytonaGoneError, DaytonaNotFoundError } from "@daytona/sdk"
+import {
+  Daytona,
+  DaytonaConnectionError,
+  DaytonaError,
+  DaytonaGoneError,
+  DaytonaNotFoundError,
+  DaytonaTimeoutError,
+} from "@daytona/sdk"
+import { setTimeout as delay } from "node:timers/promises"
 
 const daytona = new Daytona()
+export const botMemoryFile = "MEMORY.md"
 const noVncPort = 6080
-const desktopUrlLifetimeSeconds = 15 * 60
+export const botSandboxName = (botId: string) => `bot-${botId}`
+export const botSandboxStartupSeconds = 75
+const desktopConnectionTimeout = 30
+const browserSetupTimeout = 60
+export const botDesktopStartupSeconds =
+  desktopConnectionTimeout + browserSetupTimeout + 15
 
-export async function getBotDesktop(sandboxId: string) {
+const prepareDesktopBrowser = String.raw`
+  set -eu
+  command -v chromium >/dev/null || exit 0
+  helper=/usr/lib/chromium/chrome-sandbox
+  [ -u "$helper" ] && exit 0
+
+  # Concurrent desktop requests must share one package install.
+  flock -w 55 /tmp/bot-desktop-browser.lock sh -ec '
+    [ -u /usr/lib/chromium/chrome-sandbox ] && exit 0
+    sudo -n apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=10 update -qq
+    sudo -n env DEBIAN_FRONTEND=noninteractive apt-get \
+      -o Acquire::Retries=1 -o Acquire::http::Timeout=10 \
+      install -y --no-install-recommends chromium-sandbox
+    test -u /usr/lib/chromium/chrome-sandbox
+  '
+`
+
+export function isTransientSandboxError(error: unknown) {
+  return (
+    error instanceof DaytonaConnectionError ||
+    error instanceof DaytonaTimeoutError ||
+    (error instanceof DaytonaError &&
+      [408, 429, 500, 502, 503, 504].includes(error.statusCode ?? 0))
+  )
+}
+
+export async function ensureBotDesktop(
+  sandbox: Awaited<ReturnType<typeof connectBotSandbox>>,
+  process: "xfce4" | "novnc",
+  timeout = browserSetupTimeout
+) {
+  const setup = await sandbox.process.executeCommand(
+    prepareDesktopBrowser,
+    undefined,
+    undefined,
+    timeout
+  )
+  if (setup.exitCode !== 0) {
+    console.error("Could not prepare the Daytona desktop browser", {
+      exitCode: setup.exitCode,
+    })
+    throw new Error("Could not prepare the sandbox browser.")
+  }
+
+  return ensureComputerUse(sandbox, process)
+}
+
+export async function ensureComputerUse(
+  sandbox: Awaited<ReturnType<typeof connectBotSandbox>>,
+  process: "xfce4" | "novnc"
+) {
+  const { computerUse } = sandbox
+  if ((await computerUse.getProcessStatus(process)).running) return computerUse
+  await computerUse.start()
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if ((await computerUse.getProcessStatus(process)).running)
+      return computerUse
+    await delay(500)
+  }
+  throw new DaytonaTimeoutError("The sandbox desktop did not become ready.")
+}
+
+export async function getBotDesktop(sandboxId: string, expiresAt: number) {
   try {
-    const sandbox = await daytona.v0.get(sandboxId)
+    const sandbox = await connectBotSandbox(sandboxId, desktopConnectionTimeout)
     switch (sandbox.state) {
       case "destroyed":
       case "destroying":
@@ -26,16 +102,11 @@ export async function getBotDesktop(sandboxId: string) {
         return { status: "disconnected" } as const
     }
 
-    const { computerUse } = sandbox
-    if (!(await computerUse.getProcessStatus("novnc")).running) {
-      await computerUse.start()
-    }
+    await ensureBotDesktop(sandbox, "novnc")
 
-    const expiresAt = Date.now() + desktopUrlLifetimeSeconds * 1000
-    const preview = await sandbox.getSignedPreviewUrl(
-      noVncPort,
-      desktopUrlLifetimeSeconds
-    )
+    const seconds = Math.floor((expiresAt - Date.now()) / 1000)
+    if (seconds <= 0) return { status: "stopped" } as const
+    const preview = await sandbox.getSignedPreviewUrl(noVncPort, seconds)
     const url = new URL("/websockify", preview.url)
     url.protocol = "wss:"
     return { status: "ready", url: url.href, expiresAt } as const
@@ -50,16 +121,21 @@ export async function getBotDesktop(sandboxId: string) {
   }
 }
 
-export async function connectBotSandbox(sandboxId: string) {
+export async function connectBotSandbox(sandboxId: string, timeout = 30) {
   const sandbox = await daytona.v0.get(sandboxId)
-  if (
+  if (sandbox.state === "destroyed" || sandbox.state === "destroying") {
+    throw new DaytonaGoneError("The bot's sandbox has been removed.")
+  }
+  if (sandbox.state === "error" && sandbox.recoverable) {
+    await sandbox.recover(timeout)
+  } else if (
     sandbox.state === "stopped" ||
     sandbox.state === "archived" ||
     sandbox.state === "paused"
   ) {
-    await sandbox.start(30)
+    await sandbox.start(timeout)
   } else if (sandbox.state !== "started") {
-    await sandbox.waitUntilStarted(30)
+    await sandbox.waitUntilStarted(timeout)
   }
 
   return sandbox
@@ -77,29 +153,57 @@ function sandboxEndpoint() {
 }
 
 export async function createBotSandbox(botId: string): Promise<string> {
-  const { url, headers } = sandboxEndpoint()
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { ...headers, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      name: `bot-${botId}`,
+  const sandbox = await daytona.v0.create(
+    {
+      name: botSandboxName(botId),
+      autoStopInterval: 1,
       autoDeleteInterval: -1,
-    }),
-    signal: AbortSignal.timeout(15_000),
-  })
+    },
+    { timeout: botSandboxStartupSeconds }
+  )
 
-  if (!response.ok) {
-    throw new Error(
-      `Daytona sandbox creation failed (HTTP ${response.status}).`
-    )
-  }
-
-  const sandbox = (await response.json()) as { id?: unknown } | null
-  if (typeof sandbox?.id !== "string" || !sandbox.id) {
-    throw new Error("Daytona sandbox creation returned no ID.")
+  try {
+    await sandbox.fs.uploadFile(Buffer.alloc(0), botMemoryFile, 15)
+  } catch (error) {
+    try {
+      await deleteBotSandbox(sandbox.id)
+    } catch (cleanupError) {
+      console.error(
+        "Could not clean up uninitialized sandbox",
+        sandbox.id,
+        cleanupError
+      )
+    }
+    throw error
   }
 
   return sandbox.id
+}
+
+export async function stopBotSandbox(sandboxRef: string) {
+  try {
+    const sandbox = await daytona.v0.get(sandboxRef)
+    switch (sandbox.state) {
+      case "stopped":
+      case "archived":
+      case "paused":
+      case "destroying":
+      case "destroyed":
+        return
+      case "stopping":
+        await sandbox.waitUntilStopped(30)
+        return
+      default:
+        await sandbox.stop(30, true)
+    }
+  } catch (error) {
+    if (
+      error instanceof DaytonaNotFoundError ||
+      error instanceof DaytonaGoneError
+    )
+      return
+    throw error
+  }
 }
 
 export async function deleteBotSandbox(sandboxId: string): Promise<void> {

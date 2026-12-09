@@ -3,30 +3,12 @@
 import { zodResolver } from "@hookform/resolvers/zod"
 import { PlusIcon, ShuffleIcon } from "lucide-react"
 import { nanoid } from "nanoid"
-import { useRouter } from "next/navigation"
-import {
-  type ComponentProps,
-  type ReactElement,
-  useId,
-  useRef,
-  useState,
-  useTransition,
-} from "react"
+import { type ComponentProps, type ReactElement, useId, useState } from "react"
 import { useForm, useWatch } from "react-hook-form"
 
 import { createBot, deleteBot, updateBot } from "@/actions/bot"
 import { ChatAvatar } from "@/components/chat-avatar"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog"
+import { DeleteChatConfirmation } from "@/components/delete-chat-confirmation"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -49,6 +31,12 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { usePaidAccess } from "@/hooks/use-paid-access"
+import {
+  paidPlanRequired,
+  sandboxSlotsFull,
+  usageLimitMessages,
+} from "@/lib/billing"
 import { createBotSchema, type CreateBotInput } from "@/lib/db/bot-validation"
 
 const presets = [
@@ -63,91 +51,6 @@ const details = [
 ] as const
 const defaultValues = { name: "", job: "", instructions: "", avatar: "" }
 
-function DeleteBotDialog({
-  bot,
-  disabled,
-  onDeleted,
-}: {
-  bot: { id: string; name: string }
-  disabled: boolean
-  onDeleted: () => void
-}) {
-  const router = useRouter()
-  const [open, setOpen] = useState(false)
-  const [error, setError] = useState<string>()
-  const [isDeleting, startDelete] = useTransition()
-  const cancelRef = useRef<HTMLButtonElement>(null)
-
-  function confirmDelete() {
-    setError(undefined)
-    startDelete(async () => {
-      try {
-        const result = await deleteBot(bot.id)
-        if (!result.ok) {
-          setError(result.error)
-          return
-        }
-
-        setOpen(false)
-        onDeleted()
-        router.replace("/")
-      } catch {
-        setError("Could not delete the bot. Try again.")
-      }
-    })
-  }
-
-  return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(nextOpen, event) => {
-        if (isDeleting) {
-          event.cancel()
-          return
-        }
-        if (nextOpen) setError(undefined)
-        setOpen(nextOpen)
-      }}
-    >
-      <AlertDialogTrigger
-        disabled={disabled}
-        render={
-          <Button type="button" variant="destructive" className="mr-auto" />
-        }
-      >
-        Delete bot
-      </AlertDialogTrigger>
-      <AlertDialogContent initialFocus={cancelRef} aria-busy={isDeleting}>
-        <AlertDialogHeader className="min-w-0 wrap-anywhere">
-          <AlertDialogTitle>Delete {bot.name}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            This permanently deletes the bot and its direct chats.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <FieldError>{error}</FieldError>
-        <AlertDialogFooter>
-          <AlertDialogCancel
-            ref={cancelRef}
-            type="button"
-            disabled={isDeleting}
-          >
-            Cancel
-          </AlertDialogCancel>
-          <AlertDialogAction
-            type="button"
-            variant="destructive"
-            disabled={isDeleting}
-            onClick={confirmDelete}
-          >
-            {isDeleting && <Spinner data-icon="inline-start" />}
-            Delete bot
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  )
-}
-
 export function BotDialog({
   bot,
   trigger,
@@ -159,6 +62,8 @@ export function BotDialog({
   handle?: ComponentProps<typeof Dialog>["handle"]
   finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"]
 }) {
+  const { checkPaidAccess, showUpgradeToast, showUsageLimitToast } =
+    usePaidAccess()
   const [open, setOpen] = useState(false)
   const id = useId()
   const initialValues = bot
@@ -180,12 +85,25 @@ export function BotDialog({
   })
 
   const submit = form.handleSubmit(async (values) => {
+    if (!checkPaidAccess()) {
+      setOpen(false)
+      return
+    }
     try {
       const result = bot
         ? await updateBot(bot.id, values)
         : await createBot(values)
       if (result.ok) {
         setOpen(false)
+      } else if (result.error === paidPlanRequired) {
+        setOpen(false)
+        showUpgradeToast()
+      } else if (
+        result.error === sandboxSlotsFull ||
+        Object.values(usageLimitMessages).includes(result.error)
+      ) {
+        setOpen(false)
+        showUsageLimitToast(result.error)
       } else {
         form.setError("root", { message: result.error })
       }
@@ -200,8 +118,12 @@ export function BotDialog({
     <Dialog
       handle={handle}
       open={open}
-      onOpenChange={(nextOpen) => {
+      onOpenChange={(nextOpen, event) => {
         if (isSubmitting) return
+        if (nextOpen && !bot && !checkPaidAccess()) {
+          event.cancel()
+          return
+        }
         if (nextOpen) {
           form.reset(
             bot ? initialValues : { ...defaultValues, avatar: nanoid() }
@@ -349,8 +271,11 @@ export function BotDialog({
 
           <DialogFooter className="flex-row flex-wrap justify-end">
             {bot && (
-              <DeleteBotDialog
-                bot={bot}
+              <DeleteChatConfirmation
+                entity="bot"
+                name={bot.name}
+                description="This permanently deletes the bot and its direct chats."
+                onDelete={() => deleteBot(bot.id)}
                 disabled={isSubmitting}
                 onDeleted={() => setOpen(false)}
               />

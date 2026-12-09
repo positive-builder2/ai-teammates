@@ -2,11 +2,18 @@
 
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useRouter } from "next/navigation"
-import { useId, useState, type ComponentProps } from "react"
+import { useId, useState, type ComponentProps, type ReactElement } from "react"
 import { Controller, useForm } from "react-hook-form"
 
-import { createGroupChat } from "@/actions/chat"
+import {
+  createGroupChat,
+  deleteGroupChat,
+  updateGroupChat,
+} from "@/actions/chat"
+import { usePaidAccess } from "@/hooks/use-paid-access"
+import { paidPlanRequired } from "@/lib/billing"
 import { ChatAvatar } from "@/components/chat-avatar"
+import { DeleteChatConfirmation } from "@/components/delete-chat-confirmation"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -16,6 +23,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog"
 import {
   Field,
@@ -29,43 +37,67 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import {
   createGroupChatSchema,
-  type CreateGroupChatInput,
+  type GroupChatInput,
+  updateGroupChatSchema,
 } from "@/lib/db/group-chat-validation"
 import type { getUserBots } from "@/queries/bot"
 
-const defaultValues: CreateGroupChatInput = { name: "", botIds: [] }
-
 export function GroupChatDialog({
   bots,
+  group,
+  trigger,
   handle,
   finalFocus,
 }: {
   bots: Awaited<ReturnType<typeof getUserBots>>
-  handle: ComponentProps<typeof Dialog>["handle"]
-  finalFocus: ComponentProps<typeof DialogContent>["finalFocus"]
+  group?: { id: string; name: string | null; botIds: string[] }
+  trigger?: ReactElement
+  handle?: ComponentProps<typeof Dialog>["handle"]
+  finalFocus?: ComponentProps<typeof DialogContent>["finalFocus"]
 }) {
   const router = useRouter()
+  const { checkPaidAccess, showUpgradeToast } = usePaidAccess()
   const id = useId()
   const [open, setOpen] = useState(false)
-  const form = useForm<CreateGroupChatInput>({
+  const needsMoreBots = !group && bots.length < 2
+  const defaultValues: GroupChatInput = {
+    name: group?.name ?? "",
+    botIds: group?.botIds ?? [],
+  }
+  const form = useForm<GroupChatInput>({
     defaultValues,
-    resolver: zodResolver(createGroupChatSchema),
+    resolver: zodResolver(
+      group ? updateGroupChatSchema : createGroupChatSchema
+    ),
   })
   const { errors, isSubmitting } = form.formState
 
-  async function submit(values: CreateGroupChatInput) {
+  async function submit(values: GroupChatInput) {
+    if (!checkPaidAccess()) {
+      setOpen(false)
+      return
+    }
     form.clearErrors("root")
     try {
-      const result = await createGroupChat(values)
+      const result = group
+        ? await updateGroupChat(group.id, values)
+        : await createGroupChat(values)
       if (!result.chatId) {
+        if (result.error === paidPlanRequired) {
+          setOpen(false)
+          showUpgradeToast()
+          return
+        }
         form.setError("root", { message: result.error })
         return
       }
       setOpen(false)
-      router.push(`/chats/${result.chatId}`)
+      if (!group) router.push(`/chats/${result.chatId}`)
     } catch {
       form.setError("root", {
-        message: "Could not create the group chat. Try again.",
+        message: group
+          ? "Could not update the group chat. Try again."
+          : "Could not create the group chat. Try again.",
       })
     }
   }
@@ -79,10 +111,15 @@ export function GroupChatDialog({
           event.cancel()
           return
         }
+        if (nextOpen && !group && !checkPaidAccess()) {
+          event.cancel()
+          return
+        }
         if (nextOpen) form.reset(defaultValues)
         setOpen(nextOpen)
       }}
     >
+      {trigger && <DialogTrigger render={trigger} />}
       <DialogContent
         finalFocus={finalFocus}
         className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
@@ -92,7 +129,9 @@ export function GroupChatDialog({
           className="flex min-w-0 flex-col gap-4"
         >
           <DialogHeader>
-            <DialogTitle>Create a group chat</DialogTitle>
+            <DialogTitle>
+              {group ? "Edit group chat" : "Create a group chat"}
+            </DialogTitle>
           </DialogHeader>
           <FieldGroup>
             <Field data-invalid={!!errors.name}>
@@ -116,10 +155,16 @@ export function GroupChatDialog({
                   }
                 >
                   <FieldLegend variant="label">Bots</FieldLegend>
-                  {bots.length < 2 && (
+                  {needsMoreBots ? (
                     <p className="text-sm text-muted-foreground">
                       Create at least two bots to start a group chat.
                     </p>
+                  ) : (
+                    bots.length === 0 && (
+                      <p className="text-sm text-muted-foreground">
+                        No bots available. Create a bot to add it to this group.
+                      </p>
+                    )
                   )}
                   <FieldGroup className="max-h-56 gap-1 overflow-y-auto p-1">
                     {bots.map((bot, index) => (
@@ -133,7 +178,7 @@ export function GroupChatDialog({
                           ref={index === 0 ? field.ref : undefined}
                           checked={field.value.includes(bot.id)}
                           onBlur={field.onBlur}
-                          onCheckedChange={(checked) =>
+                          onCheckedChange={(checked) => {
                             field.onChange(
                               checked
                                 ? [...field.value, bot.id]
@@ -141,7 +186,7 @@ export function GroupChatDialog({
                                     (botId) => botId !== bot.id
                                   )
                             )
-                          }
+                          }}
                           aria-invalid={fieldState.invalid}
                           aria-describedby={
                             fieldState.invalid
@@ -168,7 +213,17 @@ export function GroupChatDialog({
             />
             <FieldError>{errors.root?.message}</FieldError>
           </FieldGroup>
-          <DialogFooter>
+          <DialogFooter className="flex-row flex-wrap justify-end">
+            {group && (
+              <DeleteChatConfirmation
+                entity="group chat"
+                name={group.name ?? "this group chat"}
+                description="This permanently deletes the group chat and its messages. Your bots stay available."
+                disabled={isSubmitting}
+                onDelete={() => deleteGroupChat(group.id)}
+                onDeleted={() => setOpen(false)}
+              />
+            )}
             <DialogClose
               render={
                 <Button
@@ -180,9 +235,9 @@ export function GroupChatDialog({
             >
               Cancel
             </DialogClose>
-            <Button type="submit" disabled={isSubmitting || bots.length < 2}>
+            <Button type="submit" disabled={isSubmitting || needsMoreBots}>
               {isSubmitting && <Spinner data-icon="inline-start" />}
-              Create group chat
+              {group ? "Save changes" : "Create group chat"}
             </Button>
           </DialogFooter>
         </form>

@@ -129,6 +129,39 @@ export const chatReplyAttempts = pgTable(
   ]
 )
 
+export const usageKind = pgEnum("usage_kind", [
+  "ai_tokens",
+  "sandbox_seconds",
+  "sandbox_creation",
+])
+
+export const usageLedger = pgTable(
+  "usage_ledger",
+  {
+    id: text().primaryKey(),
+    userId: text("user_id").notNull(),
+    periodStart: timestamp("period_start", { withTimezone: true }).notNull(),
+    kind: usageKind().notNull(),
+    amount: integer().notNull(),
+    resource: text(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("usage_ledger_period_idx").on(
+      table.userId,
+      table.periodStart,
+      table.kind
+    ),
+    uniqueIndex("usage_ledger_open_sandbox_idx")
+      .on(table.resource)
+      .where(
+        sql`${table.kind} = 'sandbox_seconds' AND ${table.closedAt} IS NULL`
+      ),
+    check("usage_ledger_nonnegative", sql`${table.amount} >= 0`),
+  ]
+)
+
 export const botsRelations = relations(bots, ({ many }) => ({
   chatMemberships: many(chatMembers),
 }))

@@ -2,20 +2,27 @@ import "server-only"
 
 import { auth } from "@clerk/nextjs/server"
 import { and, asc, desc, eq, gt, or, sql } from "drizzle-orm"
+import { cache } from "react"
 
 import { db } from "@/lib/db"
 import { bots, chatMembers, chats } from "@/lib/db/schema"
 
-export async function getUserBots() {
+export const getUserBots = cache(async () => {
   const { userId } = await auth.protect()
   return db
-    .select({ id: bots.id, name: bots.name, avatar: bots.avatar })
+    .select({
+      id: bots.id,
+      name: bots.name,
+      avatar: bots.avatar,
+      job: bots.job,
+      createdAt: bots.createdAt,
+    })
     .from(bots)
     .where(eq(bots.userid, userId))
     .orderBy(asc(bots.name), asc(bots.id))
-}
+})
 
-export async function getUserChats() {
+export const getUserChats = cache(async () => {
   const { userId } = await auth.protect()
 
   const membership = db
@@ -50,4 +57,4 @@ export async function getUserChats() {
       )
     )
     .orderBy(desc(chats.lastMessageAt), asc(chats.id))
-}
+})

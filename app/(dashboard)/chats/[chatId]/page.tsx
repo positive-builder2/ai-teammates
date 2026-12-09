@@ -6,7 +6,7 @@ import {
 } from "@/components/chat-desktop"
 import { ChatHeader } from "@/components/chat-header"
 import type { ChatMessage } from "@/lib/chat-message"
-import { loadChatTurns } from "@/lib/db/chat-messages"
+import { getUserBots } from "@/queries/bot"
 import { getChat } from "@/queries/chats"
 
 import { ChatConversation } from "./chat-conversation"
@@ -17,11 +17,12 @@ export default async function Page({
   params: Promise<{ chatId: string }>
 }) {
   const { chatId } = await params
-  const chat = await getChat(chatId)
+  const result = await getChat(chatId)
 
-  if (!chat) notFound()
+  if (!result) notFound()
 
-  const turns = await loadChatTurns(chat.id)
+  const { turns, ...chat } = result
+  const bots = chat.kind === "group" ? await getUserBots() : []
   const messages = turns.flatMap<ChatMessage>(
     ({ messageId, userText, assistantText, attempt }) => [
       {
@@ -47,7 +48,7 @@ export default async function Page({
     chat.kind === "direct" ? `chat-desktop-${chat.id}` : undefined
   const conversation = (
     <div className="flex h-full min-h-0 flex-col">
-      <ChatHeader chat={chat} desktopPanelId={desktopPanelId} />
+      <ChatHeader chat={chat} bots={bots} desktopPanelId={desktopPanelId} />
       <ChatConversation
         key={chat.id}
         chatId={chat.id}

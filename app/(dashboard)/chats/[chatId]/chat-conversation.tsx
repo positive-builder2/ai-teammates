@@ -37,6 +37,8 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from "@/components/ui/input-group"
+import { usePaidAccess } from "@/hooks/use-paid-access"
+import { paidPlanRequired, paidPlanRequiredStatus } from "@/lib/billing"
 import { chatMessageSchema, type ChatMessage } from "@/lib/chat-message"
 
 export function ChatConversation({
@@ -53,6 +55,7 @@ export function ChatConversation({
   initialReplyStatus?: "pending" | "completed" | "stopped" | "failed"
 }) {
   const router = useRouter()
+  const { checkPaidAccess, showUpgradeToast } = usePaidAccess()
   const [requestId, setRequestId] = useState(pendingRequestId)
   const [botId, setBotId] = useState(
     initialMessages.findLast((message) => message.role === "user")?.metadata
@@ -69,9 +72,32 @@ export function ChatConversation({
         ? "Gemini could not reply. Please try again."
         : ""
   )
+  const {
+    register,
+    handleSubmit,
+    getValues,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm({
+    resolver: zodResolver(chatMessageSchema),
+    defaultValues: { text: "" },
+  })
   const transport = useMemo(() => {
     const replyApi = `/api/chat/${chatId}/replies`
     const transport = new WorkflowChatTransport<ChatMessage>({
+      fetch: async (input, init) => {
+        const response = await fetch(input, init)
+        if (response.status === paidPlanRequiredStatus)
+          throw new Error(paidPlanRequired)
+        return response
+      },
+      onChatSendMessage: (_response, { trigger, messages }) => {
+        if (trigger !== "submit-message") return
+        const text = messages
+          .at(-1)
+          ?.parts.find((part) => part.type === "text")?.text
+        if (getValues("text").trim() === text) reset()
+      },
       api: replyApi,
       prepareSendMessagesRequest: ({
         id,
@@ -104,28 +130,24 @@ export function ChatConversation({
       }),
     })
     return Object.assign(transport, { resumeStreamIsReplay: true })
-  }, [chatId, requestId])
+  }, [chatId, requestId, getValues, reset])
   const { messages, sendMessage, status, error, stop, regenerate, clearError } =
     useChat<ChatMessage>({
       id: chatId,
       messages: initialMessages,
       resume: resumeOnMount,
       transport,
+      onError: (error) => {
+        if (error.message === paidPlanRequired) showUpgradeToast()
+      },
       onFinish: ({ isAbort, isError }) => {
         if (!isAbort && !isError) router.refresh()
       },
     })
-  const {
-    register,
-    handleSubmit,
-    reset,
-    formState: { errors, isSubmitting },
-  } = useForm({
-    resolver: zodResolver(chatMessageSchema),
-    defaultValues: { text: "" },
-  })
   const isResponding = status === "submitted" || status === "streaming"
   const latestUser = messages.findLast((message) => message.role === "user")
+  const replyError =
+    error?.message === paidPlanRequired ? undefined : error?.message
 
   async function submit({ text }: { text: string }) {
     if (
@@ -135,12 +157,12 @@ export function ChatConversation({
       (groupBots && !recipient)
     )
       return
+    if (!checkPaidAccess()) return
 
     sending.current = true
     const id = crypto.randomUUID()
     setRequestId(id)
     setNotice("")
-    reset()
     try {
       await sendMessage({
         id,
@@ -179,6 +201,7 @@ export function ChatConversation({
 
   async function retryReply() {
     if (!latestUser || isResponding || sending.current || stopping) return
+    if (!checkPaidAccess()) return
 
     sending.current = true
     const id = crypto.randomUUID()
@@ -303,9 +326,9 @@ export function ChatConversation({
               </InputGroupAddon>
             </InputGroup>
             <FieldError id="chat-message-error" errors={[errors.text]} />
-            {(notice || error) && (
+            {(notice || replyError) && (
               <div className="flex items-center gap-2">
-                <FieldError>{notice || error?.message}</FieldError>
+                <FieldError>{notice || replyError}</FieldError>
                 {!isResponding && latestUser && (
                   <Button
                     type="button"

@@ -1,6 +1,11 @@
 import { auth } from "@clerk/nextjs/server"
 
 import {
+  paidPlan,
+  paidPlanRequired,
+  paidPlanRequiredStatus,
+} from "@/lib/billing"
+import {
   ensureReplyRun,
   refreshReplyStatus,
   replyStream,
@@ -12,8 +17,10 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ chatId: string; replyId: string }> }
 ) {
-  const { userId } = await auth()
+  const { userId, has } = await auth()
   if (!userId) return new Response(null, { status: 401 })
+  if (!has({ plan: paidPlan }))
+    return new Response(paidPlanRequired, { status: paidPlanRequiredStatus })
 
   const { chatId, replyId } = await params
   if (!(await getOwnedChat(chatId, userId)))

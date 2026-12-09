@@ -1,4 +1,14 @@
+import { captureRequestError } from "@sentry/nextjs"
+
 export async function register() {
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    await import("./sentry.server.config")
+  }
+
+  if (process.env.NEXT_RUNTIME === "edge") {
+    await import("./sentry.edge.config")
+  }
+
   if (
     process.env.NEXT_RUNTIME !== "nodejs" ||
     process.env.NEXT_PHASE === "phase-production-build" ||
@@ -17,3 +27,5 @@ export async function register() {
   const world = await getWorld()
   await world.start?.()
 }
+
+export const onRequestError = captureRequestError

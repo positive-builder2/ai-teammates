@@ -103,11 +103,17 @@ export function replyStream(attempt: ReplyAttempt, startIndex = 0) {
     .pipeThrough(
       new TransformStream<ModelCallStreamPart, ModelCallStreamPart>({
         transform(part, controller) {
-          // Preserve the tool lifecycle and replay indexes without exposing its image.
+          // Preserve tool lifecycle and replay indexes while keeping internal results private.
           controller.enqueue(
             part.type === "tool-result" && part.toolName === "view_screen"
               ? { ...part, output: { inspected: true } }
-              : part
+              : part.type === "tool-result" &&
+                  part.toolName === "read_memory" &&
+                  part.output &&
+                  typeof part.output === "object" &&
+                  "content" in part.output
+                ? { ...part, output: { read: true } }
+                : part
           )
         },
       })

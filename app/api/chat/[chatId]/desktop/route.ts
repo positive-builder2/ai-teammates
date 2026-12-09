@@ -1,6 +1,15 @@
 import { auth } from "@clerk/nextjs/server"
 
-import { getBotDesktop } from "@/lib/daytona"
+import {
+  paidPlan,
+  paidPlanRequired,
+  paidPlanRequiredStatus,
+  usageLimitStatus,
+} from "@/lib/billing"
+import { botDesktopStartupSeconds, getBotDesktop } from "@/lib/daytona"
+import { UsageLimitError } from "@/lib/db/usage"
+import { authorizeSandboxTime } from "@/lib/sandbox-usage"
+import { getUsagePeriod } from "@/lib/usage-period"
 import { getDirectChat } from "@/queries/chats"
 
 const headers = { "Cache-Control": "no-store" }
@@ -9,15 +18,44 @@ export async function POST(
   _request: Request,
   { params }: { params: Promise<{ chatId: string }> }
 ) {
-  const { userId } = await auth()
+  const { userId, has } = await auth()
   if (!userId) return new Response(null, { status: 401, headers })
+  if (!has({ plan: paidPlan }))
+    return new Response(paidPlanRequired, {
+      status: paidPlanRequiredStatus,
+      headers,
+    })
 
   const { chatId } = await params
   const chat = await getDirectChat(chatId, userId)
   if (!chat) return new Response(null, { status: 404, headers })
 
-  const desktop = chat.sandboxId
-    ? await getBotDesktop(chat.sandboxId)
-    : { status: "unavailable" }
-  return Response.json(desktop, { headers })
+  if (!chat.sandboxId)
+    return Response.json({ status: "unavailable" }, { headers })
+
+  try {
+    const period = await getUsagePeriod(userId)
+    if (!period)
+      return new Response(paidPlanRequired, {
+        status: paidPlanRequiredStatus,
+        headers,
+      })
+    const lease = await authorizeSandboxTime(
+      period,
+      chat.botId,
+      botDesktopStartupSeconds
+    )
+    if (!lease) return Response.json({ status: "session-ending" }, { headers })
+    return Response.json(await getBotDesktop(chat.sandboxId, lease.expiresAt), {
+      headers,
+    })
+  } catch (error) {
+    if (error instanceof UsageLimitError)
+      return new Response(error.message, { status: usageLimitStatus, headers })
+    console.error("Could not authorize sandbox connection", error)
+    return new Response("Could not verify your usage allowance.", {
+      status: 503,
+      headers,
+    })
+  }
 }

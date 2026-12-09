@@ -24,10 +24,17 @@ import {
 } from "@/components/ui/resizable"
 import { Spinner } from "@/components/ui/spinner"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { usePaidAccess } from "@/hooks/use-paid-access"
+import {
+  paidPlanRequiredStatus,
+  usageLimitMessages,
+  usageLimitStatus,
+} from "@/lib/billing"
 import type { getBotDesktop } from "@/lib/daytona"
 
 type DesktopResponse =
-  Awaited<ReturnType<typeof getBotDesktop>> | { status: "unavailable" }
+  | Awaited<ReturnType<typeof getBotDesktop>>
+  | { status: "unavailable" | "session-ending" }
 
 type DesktopStatus =
   | Exclude<DesktopResponse["status"], "ready">
@@ -35,23 +42,26 @@ type DesktopStatus =
   | "connected"
   | "expired"
   | "denied"
+  | "limit-reached"
 
 const desktopMessages = {
   disconnected: [
     "Desktop disconnected",
     "Could not connect to the Daytona desktop.",
   ],
-  stopped: [
-    "Sandbox stopped",
-    "Ask the bot to use its desktop, then reconnect.",
-  ],
+  stopped: ["Sandbox stopped", "Reconnect to start a new session."],
   missing: ["Sandbox missing", "Daytona could not find this bot’s sandbox."],
   unavailable: [
     "Desktop unavailable",
-    "This bot has no Daytona sandbox configured. Azure desktop access is unavailable.",
+    "This bot has no Daytona sandbox configured.",
   ],
   denied: ["Desktop unavailable", "You don’t have access to this desktop."],
   expired: ["Desktop link expired", "Reconnect to get a fresh link."],
+  "session-ending": ["Sandbox session ending", "Try reconnecting in a moment."],
+  "limit-reached": [
+    "Sandbox limit reached",
+    usageLimitMessages.sandbox_seconds,
+  ],
 }
 
 const ChatDesktopContext = createContext<{
@@ -86,6 +96,7 @@ export function ChatDesktopToggle({
   children: ReactNode
 }) {
   const { open, toggle } = useChatDesktop()
+  const { checkPaidAccess } = usePaidAccess()
 
   return (
     <Button
@@ -95,7 +106,9 @@ export function ChatDesktopToggle({
       aria-label="Desktop"
       aria-expanded={open}
       aria-controls={open ? panelId : undefined}
-      onClick={toggle}
+      onClick={() => {
+        if (open || checkPaidAccess()) toggle()
+      }}
     >
       {children}
     </Button>
@@ -135,6 +148,7 @@ export function ChatDesktopLayout({
 }
 
 function ChatDesktopViewer({ chatId }: { chatId: string }) {
+  const { showUpgradeToast, showUsageLimitToast } = usePaidAccess()
   const screen = useRef<HTMLDivElement>(null)
   const [attempt, setAttempt] = useState(0)
   const [status, setStatus] = useState<DesktopStatus>("loading")
@@ -173,6 +187,20 @@ function ChatDesktopViewer({ chatId }: { chatId: string }) {
           `/api/chat/${encodeURIComponent(chatId)}/desktop`,
           { method: "POST", signal: controller.signal }
         )
+        if (response.status === paidPlanRequiredStatus) {
+          if (!controller.signal.aborted) {
+            setStatus("denied")
+            showUpgradeToast()
+          }
+          return
+        }
+        if (response.status === usageLimitStatus) {
+          if (!controller.signal.aborted) {
+            setStatus("limit-reached")
+            showUsageLimitToast(usageLimitMessages.sandbox_seconds)
+          }
+          return
+        }
         if (response.status === 401 || response.status === 404) {
           if (!controller.signal.aborted) setStatus("denied")
           return
@@ -214,12 +242,13 @@ function ChatDesktopViewer({ chatId }: { chatId: string }) {
       controller.abort()
       closeViewer()
     }
-  }, [attempt, chatId])
+  }, [attempt, chatId, showUpgradeToast, showUsageLimitToast])
 
   const canReconnect =
     status === "connected" ||
     status === "disconnected" ||
     status === "stopped" ||
+    status === "session-ending" ||
     status === "expired"
 
   return (

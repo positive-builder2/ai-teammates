@@ -5,15 +5,28 @@ import { and, eq, exists, sql } from "drizzle-orm"
 import { nanoid } from "nanoid"
 import { revalidatePath } from "next/cache"
 
-import { createBotSandbox, deleteBotSandbox } from "@/lib/daytona"
+import { paidPlan, paidPlanRequired, sandboxSlotsFull } from "@/lib/billing"
+import {
+  botSandboxStartupSeconds,
+  createBotSandbox,
+  deleteBotSandbox,
+} from "@/lib/daytona"
 import { db } from "@/lib/db"
 import { createBotSchema } from "@/lib/db/bot-validation"
-import { bots, chatMembers, chats } from "@/lib/db/schema"
+import { bots, chatMembers, chats, usageLedger } from "@/lib/db/schema"
+import {
+  releaseSandboxCreation,
+  reserveSandboxCreation,
+  UsageLimitError,
+} from "@/lib/db/usage"
+import { authorizeSandboxTime } from "@/lib/sandbox-usage"
+import { getUsagePeriod } from "@/lib/usage-period"
 
 type BotActionResult = { ok: true } | { ok: false; error: string }
 
 export async function createBot(input: unknown): Promise<BotActionResult> {
-  const { userId } = await auth.protect()
+  const { userId, has } = await auth.protect()
+  if (!has({ plan: paidPlan })) return { ok: false, error: paidPlanRequired }
   const result = createBotSchema.safeParse(input)
 
   if (!result.success) {
@@ -22,6 +35,32 @@ export async function createBot(input: unknown): Promise<BotActionResult> {
 
   const botId = nanoid()
   const chatId = nanoid()
+  try {
+    const period = await getUsagePeriod(userId)
+    if (!period) return { ok: false, error: paidPlanRequired }
+    if (!(await reserveSandboxCreation(period, botId))) {
+      return { ok: false, error: sandboxSlotsFull }
+    }
+    try {
+      const lease = await authorizeSandboxTime(
+        period,
+        botId,
+        botSandboxStartupSeconds + 20
+      )
+      if (!lease) throw new UsageLimitError("sandbox_seconds")
+    } catch (error) {
+      await releaseSandboxCreation(botId)
+      throw error
+    }
+  } catch (error) {
+    if (error instanceof UsageLimitError)
+      return { ok: false, error: error.message }
+    console.error("Could not reserve bot usage", error)
+    return {
+      ok: false,
+      error: "Could not verify your usage allowance. Try again.",
+    }
+  }
   let sandboxId: string
 
   try {
@@ -45,6 +84,10 @@ export async function createBot(input: unknown): Promise<BotActionResult> {
       }),
       db.insert(chats).values({ id: chatId, userid: userId, kind: "direct" }),
       db.insert(chatMembers).values({ chatId, botId }),
+      db
+        .update(usageLedger)
+        .set({ closedAt: new Date() })
+        .where(eq(usageLedger.id, `bot:${botId}`)),
     ])
   } catch {
     try {
@@ -56,6 +99,7 @@ export async function createBot(input: unknown): Promise<BotActionResult> {
 
       if (!savedBot) {
         await deleteBotSandbox(sandboxId)
+        await releaseSandboxCreation(botId)
         return { ok: false, error: "Could not create the bot. Try again." }
       }
     } catch {
@@ -78,7 +122,8 @@ export async function updateBot(
   botId: string,
   input: unknown
 ): Promise<BotActionResult> {
-  const { userId } = await auth.protect()
+  const { userId, has } = await auth.protect()
+  if (!has({ plan: paidPlan })) return { ok: false, error: paidPlanRequired }
   if (typeof botId !== "string" || !botId) {
     return { ok: false, error: "Bot not found." }
   }

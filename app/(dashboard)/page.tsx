@@ -1,6 +1,5 @@
-import { auth } from "@clerk/nextjs/server"
-import { desc, eq } from "drizzle-orm"
 import { nanoid } from "nanoid"
+import Link from "next/link"
 
 import { BotDialog } from "@/components/bot-dialog"
 import { ChatAvatar } from "@/components/chat-avatar"
@@ -20,21 +19,20 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@/components/ui/item"
-import { db } from "@/lib/db"
-import { bots } from "@/lib/db/schema"
+import { getUserBots, getUserChats } from "@/queries/bot"
 
 export default async function Page() {
-  const { userId } = await auth.protect()
-  const userBots = await db
-    .select({
-      id: bots.id,
-      avatar: bots.avatar,
-      name: bots.name,
-      job: bots.job,
-    })
-    .from(bots)
-    .where(eq(bots.userid, userId))
-    .orderBy(desc(bots.createdAt))
+  const [bots, chats] = await Promise.all([getUserBots(), getUserChats()])
+  const userBots = bots.toSorted(
+    (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
+  )
+  const directChatIds = new Map<string, string>()
+  for (const chat of chats) {
+    const member = chat.members[0]
+    if (chat.kind === "direct" && member && !directChatIds.has(member.id)) {
+      directChatIds.set(member.id, chat.id)
+    }
+  }
 
   if (userBots.length) {
     return (
@@ -44,17 +42,29 @@ export default async function Page() {
           <BotDialog />
         </div>
         <ItemGroup aria-label="Your bots">
-          {userBots.map((bot) => (
-            <Item key={bot.id} role="listitem" variant="outline">
-              <ItemMedia>
-                <ChatAvatar seed={bot.avatar} />
-              </ItemMedia>
-              <ItemContent className="min-w-0 break-words">
-                <ItemTitle className="max-w-full">{bot.name}</ItemTitle>
-                <ItemDescription>{bot.job}</ItemDescription>
-              </ItemContent>
-            </Item>
-          ))}
+          {userBots.map((bot) => {
+            const chatId = directChatIds.get(bot.id)
+            return (
+              <div key={bot.id} role="listitem">
+                <Item
+                  variant="outline"
+                  render={
+                    chatId ? (
+                      <Link href={`/chats/${encodeURIComponent(chatId)}`} />
+                    ) : undefined
+                  }
+                >
+                  <ItemMedia>
+                    <ChatAvatar seed={bot.avatar} />
+                  </ItemMedia>
+                  <ItemContent className="min-w-0 break-words">
+                    <ItemTitle className="max-w-full">{bot.name}</ItemTitle>
+                    <ItemDescription>{bot.job}</ItemDescription>
+                  </ItemContent>
+                </Item>
+              </div>
+            )
+          })}
         </ItemGroup>
       </main>
     )

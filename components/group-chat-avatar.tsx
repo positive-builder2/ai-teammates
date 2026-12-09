@@ -20,8 +20,18 @@ export function GroupChatAvatar({
   members: { id: string; avatar: string }[]
   className?: string
 }) {
-  if (members.length === 1) {
-    return <ChatAvatar seed={members[0].avatar} className={className} />
+  if (members.length < 2) {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(
+          "grid size-8 shrink-0 place-items-center rounded-md bg-muted",
+          className
+        )}
+      >
+        <UsersIcon className="size-1/2" />
+      </span>
+    )
   }
 
   const layout =
@@ -32,7 +42,6 @@ export function GroupChatAvatar({
       aria-hidden="true"
       className={cn("relative size-8 shrink-0 overflow-hidden", className)}
     >
-      {members.length === 0 && <UsersIcon className="size-full p-1" />}
       {members.slice(0, 3).map((member, index) => (
         <ChatAvatar
           key={member.id}

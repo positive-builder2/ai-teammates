@@ -7,7 +7,7 @@ import { chatReplyAttempts, chats, chatTurns } from "@/lib/db/schema"
 
 export type ReplyAttempt = typeof chatReplyAttempts.$inferSelect
 
-export async function loadChatTurns(chatId: string) {
+export function ownedChatTurnsQuery(chatId: string, userId: string) {
   const latestAttempt = db
     .select({
       status: chatReplyAttempts.status,
@@ -37,8 +37,9 @@ export async function loadChatTurns(chatId: string) {
       },
     })
     .from(chatTurns)
+    .innerJoin(chats, eq(chats.id, chatTurns.chatId))
     .leftJoinLateral(latestAttempt, sql`true`)
-    .where(eq(chatTurns.chatId, chatId))
+    .where(and(eq(chatTurns.chatId, chatId), eq(chats.userid, userId)))
     .orderBy(asc(chatTurns.id))
 }
 
@@ -58,17 +59,25 @@ export async function findReplyAttempt(chatId: string, replyId: string) {
   return attempt
 }
 
-export async function findPendingReply(chatId: string) {
-  const [attempt] = await db
-    .select()
+export function submissionAttemptsQuery(
+  chatId: string,
+  userId: string,
+  requestId: string
+) {
+  return db
+    .select({ attempt: chatReplyAttempts })
     .from(chatReplyAttempts)
+    .innerJoin(chats, eq(chats.id, chatReplyAttempts.chatId))
     .where(
       and(
         eq(chatReplyAttempts.chatId, chatId),
-        eq(chatReplyAttempts.status, "pending")
+        eq(chats.userid, userId),
+        or(
+          eq(chatReplyAttempts.requestId, requestId),
+          eq(chatReplyAttempts.status, "pending")
+        )
       )
     )
-  return attempt
 }
 
 export async function saveUserTurn(

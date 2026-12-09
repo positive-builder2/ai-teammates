@@ -1,7 +1,13 @@
 import { tool } from "ai"
 import { z } from "zod"
 
-import { connectBotSandbox } from "@/lib/daytona"
+import { ensureBotDesktop, ensureComputerUse } from "@/lib/daytona"
+import {
+  connectMeteredSandbox,
+  retrySandboxRead,
+  sandboxToolFailure,
+  type SandboxUsage,
+} from "@/lib/sandbox-usage"
 
 const coordinate = z.number().int().min(0).max(8192)
 const point = { x: coordinate, y: coordinate }
@@ -58,48 +64,84 @@ const shellInput = z.object({
   command: z.enum(["pwd", "ls -la", "df -h .", "du -sh ."]),
 })
 
-async function getDesktop(sandboxId: string) {
-  const { computerUse } = await connectBotSandbox(sandboxId)
-  const display = await computerUse.getProcessStatus("xfce4")
-  if (!display.running) await computerUse.start()
-  return computerUse
-}
-
 async function operateDesktop(
-  sandboxId: string,
+  sandbox: SandboxUsage,
   { action }: z.infer<typeof desktopInput>
 ) {
   "use step"
 
-  const { mouse, keyboard } = await getDesktop(sandboxId)
-  switch (action.type) {
-    case "click":
-      await mouse.click(action.x, action.y, action.button)
-      break
-    case "move":
-      await mouse.move(action.x, action.y)
-      break
-    case "scroll":
-      await mouse.scroll(action.x, action.y, action.direction, action.amount)
-      break
-    case "type":
-      await keyboard.type(action.text)
-      break
-    case "press":
-      await keyboard.press(action.key, action.modifiers)
-      break
+  let desktop: Awaited<ReturnType<typeof ensureComputerUse>>
+  try {
+    desktop = await retrySandboxRead(async () =>
+      ensureComputerUse(await connectMeteredSandbox(sandbox, 12), "xfce4")
+    )
+  } catch (error) {
+    return sandboxToolFailure(error, "Could not prepare the sandbox desktop.")
   }
-  return { ok: true }
+
+  const { mouse, keyboard } = desktop
+  try {
+    switch (action.type) {
+      case "click":
+        await mouse.click(action.x, action.y, action.button)
+        break
+      case "move":
+        await mouse.move(action.x, action.y)
+        break
+      case "scroll":
+        await mouse.scroll(action.x, action.y, action.direction, action.amount)
+        break
+      case "type":
+        await keyboard.type(action.text)
+        break
+      case "press":
+        await keyboard.press(action.key, action.modifiers)
+        break
+    }
+    return { ok: true }
+  } catch (error) {
+    return sandboxToolFailure(
+      error,
+      "The desktop action may have been applied. Inspect the screen before deciding what to do next."
+    )
+  }
 }
 operateDesktop.maxRetries = 0
 
 async function accessFiles(
-  sandboxId: string,
+  sandbox: SandboxUsage,
   { action }: z.infer<typeof fileInput>
 ) {
   "use step"
 
-  const { fs } = await connectBotSandbox(sandboxId)
+  if (action.type === "write") {
+    const { fs } = await connectMeteredSandbox(sandbox)
+    try {
+      await fs.uploadFile(Buffer.from(action.content, "utf8"), action.path, 15)
+      return { ok: true }
+    } catch (error) {
+      return sandboxToolFailure(
+        error,
+        "The file write may have succeeded. Read the file before trying again."
+      )
+    }
+  }
+
+  try {
+    return await retrySandboxRead(async () => {
+      const { fs } = await connectMeteredSandbox(sandbox)
+      return readFiles(fs, action)
+    })
+  } catch (error) {
+    return sandboxToolFailure(error, "Could not read the sandbox files.")
+  }
+}
+accessFiles.maxRetries = 0
+
+async function readFiles(
+  fs: Awaited<ReturnType<typeof connectMeteredSandbox>>["fs"],
+  action: Exclude<z.infer<typeof fileInput>["action"], { type: "write" }>
+) {
   if (action.type === "list") {
     const entries = await fs.listFiles(action.path)
     return {
@@ -108,11 +150,6 @@ async function accessFiles(
         .map(({ name, isDir, size }) => ({ name, isDir, size })),
       truncated: entries.length > 200,
     }
-  }
-
-  if (action.type === "write") {
-    await fs.uploadFile(Buffer.from(action.content, "utf8"), action.path, 15)
-    return { ok: true }
   }
 
   const details = await fs.getFileDetails(action.path)
@@ -135,85 +172,113 @@ async function accessFiles(
     return { error: "Choose a UTF-8 text file." }
   }
 }
-accessFiles.maxRetries = 0
 
 async function runShellCommand(
-  sandboxId: string,
+  sandbox: SandboxUsage,
   { command }: z.infer<typeof shellInput>
 ) {
   "use step"
 
-  const sandbox = await connectBotSandbox(sandboxId)
-  const result = await sandbox.process.executeCommand(
-    command,
-    undefined,
-    undefined,
-    10
-  )
-  return { exitCode: result.exitCode, output: result.result.slice(0, 16_000) }
+  try {
+    return await retrySandboxRead(async () => {
+      const { process } = await connectMeteredSandbox(sandbox)
+      const result = await process.executeCommand(
+        command,
+        undefined,
+        undefined,
+        10
+      )
+      return {
+        exitCode: result.exitCode,
+        output: result.result.slice(0, 16_000),
+      }
+    })
+  } catch (error) {
+    return sandboxToolFailure(error, "Could not run the sandbox diagnostic.")
+  }
 }
+runShellCommand.maxRetries = 0
 
-async function captureScreen(sandboxId: string) {
+async function captureScreen(sandbox: SandboxUsage) {
   "use step"
 
-  const { screenshot } = await getDesktop(sandboxId)
-  const image = await screenshot.takeCompressed({
-    format: "jpeg",
-    quality: 65,
-    showCursor: true,
-  })
-  const base64 = image.screenshot?.replace(/^data:image\/jpeg;base64,/, "")
-  if (!base64 || base64.length > 1_000_000) {
-    throw new Error("Could not capture a screen image within the size limit.")
+  try {
+    return await retrySandboxRead(async () => {
+      const connected = await connectMeteredSandbox(sandbox, 12, 40)
+      const { screenshot } = await ensureBotDesktop(connected, "xfce4", 30)
+      const image = await screenshot.takeCompressed({
+        format: "jpeg",
+        quality: 65,
+        showCursor: true,
+      })
+      const base64 = image.screenshot?.replace(/^data:image\/jpeg;base64,/, "")
+      if (!base64 || base64.length > 1_000_000) {
+        return {
+          error: "Could not capture a screen image within the size limit.",
+        }
+      }
+      return { base64 }
+    })
+  } catch (error) {
+    return sandboxToolFailure(error, "Could not capture the sandbox screen.")
   }
-  return { base64 }
 }
+captureScreen.maxRetries = 0
 
-export function createComputerTools(sandboxId: string, showScreen: boolean) {
+export function createComputerTools(
+  sandbox: SandboxUsage,
+  showScreen: boolean
+) {
   return {
     bash: tool({
       description:
         "Run a read-only shell diagnostic in the sandbox workspace. Supports pwd, ls -la, df -h ., and du -sh .",
       inputSchema: shellInput,
-      execute: (input) => runShellCommand(sandboxId, input),
+      execute: (input) => runShellCommand(sandbox, input),
     }),
     desktop: tool({
       description:
         "Click, move, scroll, type, or press a key in the bot's isolated desktop. Observe the screen before choosing coordinates.",
       inputSchema: desktopInput,
-      execute: (input) => operateDesktop(sandboxId, input),
+      execute: (input) => operateDesktop(sandbox, input),
     }),
     files: tool({
       description:
         "List a directory, read a UTF-8 text file, or write a UTF-8 text file using a relative path in the bot's sandbox. Use '.' to list the workspace.",
       inputSchema: fileInput,
-      execute: (input) => accessFiles(sandboxId, input),
+      execute: (input) => accessFiles(sandbox, input),
     }),
     view_screen: tool({
       description:
         "Inspect the current desktop visually. The screenshot is for your own observation.",
       inputSchema: z.object({}),
-      execute: () => captureScreen(sandboxId),
-      toModelOutput: ({ output }) => ({
-        type: "content",
-        value: [
-          {
-            type: "file",
-            mediaType: "image/jpeg",
-            data: { type: "data", data: output.base64 },
-          },
-        ],
-      }),
+      execute: () => captureScreen(sandbox),
+      toModelOutput: ({ output }) =>
+        !("base64" in output)
+          ? {
+              type: "text",
+              value: output.error,
+            }
+          : {
+              type: "content",
+              value: [
+                {
+                  type: "file",
+                  mediaType: "image/jpeg",
+                  data: { type: "data", data: output.base64 },
+                },
+              ],
+            },
     }),
     ...(showScreen && {
       show_screen: tool({
         description:
           "Capture the current desktop and share the screenshot in chat when the user explicitly requested to see it.",
         inputSchema: z.object({}),
-        execute: () => captureScreen(sandboxId),
-        toModelOutput: () => ({
+        execute: () => captureScreen(sandbox),
+        toModelOutput: ({ output }) => ({
           type: "text",
-          value: "The screenshot was shared in chat.",
+          value: output.error ?? "The screenshot was shared in chat.",
         }),
       }),
     }),
