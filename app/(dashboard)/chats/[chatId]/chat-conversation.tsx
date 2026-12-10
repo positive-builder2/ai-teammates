@@ -5,7 +5,7 @@ import { WorkflowChatTransport } from "@ai-sdk/workflow/client"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { getToolName, isToolUIPart } from "ai"
 import { useRouter } from "next/navigation"
-import { useMemo, useRef, useState } from "react"
+import { memo, useMemo, useRef, useState } from "react"
 import { useForm } from "react-hook-form"
 
 import "katex/dist/katex.min.css"
@@ -41,6 +41,56 @@ import { usePaidAccess } from "@/hooks/use-paid-access"
 import { paidPlanRequired, paidPlanRequiredStatus } from "@/lib/billing"
 import { chatMessageSchema, type ChatMessage } from "@/lib/chat-message"
 
+type GroupBot = { id: string; name: string; avatar: string }
+
+const ChatMessageRow = memo(function ChatMessageRow({
+  message,
+  groupBots,
+  isAnimating,
+}: {
+  message: ChatMessage
+  groupBots?: GroupBot[]
+  isAnimating: boolean
+}) {
+  const text = message.parts
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join("\n\n")
+
+  const hasVisibleCalls = message.parts.some(
+    (part) => isToolUIPart(part) && getToolName(part) !== "view_screen"
+  )
+  if (!text && !hasVisibleCalls) return null
+  const author = groupBots?.find((bot) => bot.id === message.metadata?.botId)
+
+  return (
+    <Message from={message.role} className="max-md:max-w-full">
+      <MessageContent>
+        {message.role === "assistant" && author && (
+          <div className="flex min-w-0 items-center gap-2 text-sm font-medium">
+            <ChatAvatar seed={author.avatar} className="size-5" />
+            <span className="min-w-0 wrap-anywhere">{author.name}</span>
+          </div>
+        )}
+        {message.role === "assistant" && (
+          <ChatToolCalls parts={message.parts} />
+        )}
+        {text &&
+          (message.role === "assistant" ? (
+            <MessageResponse
+              className="wrap-anywhere"
+              isAnimating={isAnimating}
+            >
+              {text}
+            </MessageResponse>
+          ) : (
+            <p className="wrap-anywhere whitespace-pre-wrap">{text}</p>
+          ))}
+      </MessageContent>
+    </Message>
+  )
+})
+
 export function ChatConversation({
   chatId,
   groupBots,
@@ -49,7 +99,7 @@ export function ChatConversation({
   initialReplyStatus,
 }: {
   chatId: string
-  groupBots?: { id: string; name: string; avatar: string }[]
+  groupBots?: GroupBot[]
   initialMessages: ChatMessage[]
   pendingRequestId?: string
   initialReplyStatus?: "pending" | "completed" | "stopped" | "failed"
@@ -137,6 +187,7 @@ export function ChatConversation({
       messages: initialMessages,
       resume: resumeOnMount,
       transport,
+      throttle: 32,
       onError: (error) => {
         if (error.message === paidPlanRequired) showUpgradeToast()
       },
@@ -146,6 +197,8 @@ export function ChatConversation({
     })
   const isResponding = status === "submitted" || status === "streaming"
   const latestUser = messages.findLast((message) => message.role === "user")
+  const streamingMessageId =
+    status === "streaming" ? messages.at(-1)?.id : undefined
   const replyError =
     error?.message === paidPlanRequired ? undefined : error?.message
 
@@ -219,59 +272,14 @@ export function ChatConversation({
       <Conversation className="min-h-0">
         <ConversationContent className="mx-auto w-full max-w-3xl gap-5 px-3 md:gap-8 md:px-4">
           {messages.length === 0 && <ConversationEmptyState />}
-          {messages.map((message) => {
-            const text = message.parts
-              .filter((part) => part.type === "text")
-              .map((part) => part.text)
-              .join("\n\n")
-
-            const hasVisibleCalls = message.parts.some(
-              (part) =>
-                isToolUIPart(part) && getToolName(part) !== "view_screen"
-            )
-            if (!text && !hasVisibleCalls) return null
-            const author = groupBots?.find(
-              (bot) => bot.id === message.metadata?.botId
-            )
-
-            return (
-              <Message
-                key={message.id}
-                from={message.role}
-                className="max-md:max-w-full"
-              >
-                <MessageContent>
-                  {message.role === "assistant" && author && (
-                    <div className="flex min-w-0 items-center gap-2 text-sm font-medium">
-                      <ChatAvatar seed={author.avatar} className="size-5" />
-                      <span className="min-w-0 wrap-anywhere">
-                        {author.name}
-                      </span>
-                    </div>
-                  )}
-                  {message.role === "assistant" && (
-                    <ChatToolCalls parts={message.parts} />
-                  )}
-                  {text &&
-                    (message.role === "assistant" ? (
-                      <MessageResponse
-                        className="wrap-anywhere"
-                        isAnimating={
-                          status === "streaming" &&
-                          message.id === messages.at(-1)?.id
-                        }
-                      >
-                        {text}
-                      </MessageResponse>
-                    ) : (
-                      <p className="wrap-anywhere whitespace-pre-wrap">
-                        {text}
-                      </p>
-                    ))}
-                </MessageContent>
-              </Message>
-            )
-          })}
+          {messages.map((message) => (
+            <ChatMessageRow
+              key={message.id}
+              message={message}
+              groupBots={groupBots}
+              isAnimating={message.id === streamingMessageId}
+            />
+          ))}
           {status === "submitted" && (
             <p className="text-sm text-muted-foreground">
               Waiting for a reply…

@@ -41,7 +41,7 @@ export async function GET(
     attempt = await findReplyAttempt(chatId, replyId)
   }
   if (attempt) {
-    const attached = await ensureReplyRun(attempt)
+    const attached = await ensureReplyRun(attempt, userId)
     if (attached) return replyStream(attached, startIndex)
   }
   return new Response(null, { status: 404 })

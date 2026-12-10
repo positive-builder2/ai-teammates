@@ -109,7 +109,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const attached = await ensureReplyRun(attempt)
+    const attached = await ensureReplyRun(attempt, userId)
     if (attached) return replyStream(attached)
   } catch (error) {
     console.error("Could not start chat reply", error)

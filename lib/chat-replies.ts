@@ -21,12 +21,12 @@ import { chatReply } from "@/workflows/chat-reply"
 
 const replyError = "Gemini could not reply. Please try again."
 
-export async function ensureReplyRun(attempt: ReplyAttempt) {
+export async function ensureReplyRun(attempt: ReplyAttempt, userId: string) {
   if (attempt.runId || attempt.status !== "pending") return attempt
 
   let runId: string
   try {
-    const run = await start(chatReply, [attempt.id], {
+    const run = await start(chatReply, [attempt.id, userId], {
       hook: { token: `chat-reply:${attempt.id}`, minRetention: "1 day" },
     })
     runId = run.runId

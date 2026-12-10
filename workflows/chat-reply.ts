@@ -37,19 +37,23 @@ const computerInstructions =
 
 async function prepareReply(
   attemptId: number,
-  runId: string
+  runId: string,
+  userId?: string
 ): Promise<PreparedReply | null> {
   "use step"
 
   const attempt = await attachReplyRun(attemptId, runId)
   if (attempt?.status !== "pending") return null
 
-  const [bot, messages] = await Promise.all([
+  const [bot, messages, requesterPeriod] = await Promise.all([
     getChatReplyBot(attempt.chatId, attempt.botId),
     loadReplyContext(attempt.chatId, attempt.messageId),
+    userId ? getUsagePeriod(userId) : null,
   ])
-  if (!bot) throw new FatalError("The chat no longer has a bot.")
-  const period = await getUsagePeriod(bot.userId)
+  if (!bot || (userId && bot.userId !== userId))
+    throw new FatalError("The chat no longer has a bot.")
+
+  const period = userId ? requesterPeriod : await getUsagePeriod(bot.userId)
   if (!period)
     throw new FatalError("An active Pro subscription period is required.")
 
@@ -140,13 +144,13 @@ async function closeReplyStream(writable: WritableStream<ModelCallStreamPart>) {
   await writable.close()
 }
 
-export async function chatReply(attemptId: number) {
+export async function chatReply(attemptId: number, userId?: string) {
   "use workflow"
 
   const writable = getWritable<ModelCallStreamPart>()
   try {
     const { workflowRunId } = getWorkflowMetadata()
-    const reply = await prepareReply(attemptId, workflowRunId)
+    const reply = await prepareReply(attemptId, workflowRunId, userId)
     if (!reply) return
 
     const { messages, instructions, period, sandbox, kind } = reply
