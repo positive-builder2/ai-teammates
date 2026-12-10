@@ -23,7 +23,7 @@ export function ChatHeader({
   const bot = chat.members[0]
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-background pr-4 pl-2">
+    <header className="flex h-14 shrink-0 items-center gap-1 border-b bg-background px-2 md:h-12 md:gap-2 md:pr-4">
       <h1 className="min-w-0 flex-1 text-sm font-medium">
         {chat.kind === "group" ? (
           <GroupChatDialog
@@ -38,7 +38,7 @@ export function ChatHeader({
               <Button
                 type="button"
                 variant="ghost"
-                className="max-w-full justify-start"
+                className="max-w-full justify-start max-md:h-11"
                 aria-label={
                   chat.name ? `Edit group chat ${chat.name}` : "Edit group chat"
                 }
@@ -46,7 +46,9 @@ export function ChatHeader({
               >
                 <GroupChatAvatar members={chat.members} className="size-5" />
                 <span className="truncate">{chat.name ?? "Group chat"}</span>
-                <Badge variant="secondary">Group</Badge>
+                <Badge variant="secondary" className="hidden sm:inline-flex">
+                  Group
+                </Badge>
               </Button>
             }
           />
@@ -58,7 +60,7 @@ export function ChatHeader({
               <Button
                 type="button"
                 variant="ghost"
-                className="max-w-full justify-start"
+                className="max-w-full justify-start max-md:h-11"
                 aria-label={`Edit ${bot.name}`}
               >
                 <ChatAvatar seed={bot.avatar} className="size-5" />

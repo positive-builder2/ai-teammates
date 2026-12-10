@@ -36,7 +36,7 @@ export default async function Page() {
 
   if (userBots.length) {
     return (
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 p-6">
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="text-lg font-medium">Your bots</h1>
           <BotDialog />
@@ -57,7 +57,7 @@ export default async function Page() {
                   <ItemMedia>
                     <ChatAvatar seed={bot.avatar} />
                   </ItemMedia>
-                  <ItemContent className="min-w-0 break-words">
+                  <ItemContent className="min-w-0 wrap-anywhere">
                     <ItemTitle className="max-w-full">{bot.name}</ItemTitle>
                     <ItemDescription>{bot.job}</ItemDescription>
                   </ItemContent>

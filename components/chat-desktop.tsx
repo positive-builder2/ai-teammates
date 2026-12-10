@@ -103,6 +103,7 @@ export function ChatDesktopToggle({
       type="button"
       variant="secondary"
       size="icon-sm"
+      className="max-md:size-11"
       aria-label="Desktop"
       aria-expanded={open}
       aria-controls={open ? panelId : undefined}
@@ -128,16 +129,19 @@ export function ChatDesktopLayout({
   const isMobile = useIsMobile()
 
   return (
-    <ResizablePanelGroup orientation={isMobile ? "vertical" : "horizontal"}>
+    <ResizablePanelGroup
+      orientation={isMobile ? "vertical" : "horizontal"}
+      resizeTargetMinimumSize={{ coarse: 32, fine: 10 }}
+    >
       <ResizablePanel id="chat">{children}</ResizablePanel>
       {open && (
         <>
           <ResizableHandle withHandle aria-label="Resize desktop panel" />
           <ResizablePanel
             id={panelId}
-            defaultSize={isMobile ? "45%" : "35%"}
+            defaultSize="35%"
             minSize="20%"
-            maxSize={isMobile ? "55%" : "60%"}
+            maxSize={isMobile ? "45%" : "60%"}
           >
             <ChatDesktopViewer chatId={chatId} />
           </ResizablePanel>
@@ -281,7 +285,10 @@ function ChatDesktopViewer({ chatId }: { chatId: string }) {
         />
         {status !== "connected" && (
           <div className="absolute inset-0 flex overflow-auto bg-background">
-            <Empty className="m-auto flex-none p-3" role="status">
+            <Empty
+              className="m-auto max-w-full min-w-0 flex-none p-3"
+              role="status"
+            >
               {status === "loading" ? (
                 <>
                   <Spinner aria-hidden="true" />

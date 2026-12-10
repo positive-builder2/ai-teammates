@@ -1,8 +1,9 @@
 import { formatDistanceStrict } from "date-fns"
 import { cookies } from "next/headers"
+import Link from "next/link"
 
 import { AppSidebar } from "@/components/app-sidebar"
-import { SidebarProvider } from "@/components/ui/sidebar"
+import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
 import { SIDEBAR_COOKIE_NAME } from "@/lib/sidebar-cookie"
 import { getUserBots, getUserChats } from "@/queries/bot"
 
@@ -26,9 +27,26 @@ export default async function DashboardLayout({
   }))
 
   return (
-    <SidebarProvider defaultOpen={defaultOpen}>
+    <SidebarProvider defaultOpen={defaultOpen} className="h-dvh min-h-0">
       <AppSidebar chats={sidebarChats} bots={bots} />
-      <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex shrink-0 items-center gap-2 border-b px-2 py-1 md:hidden">
+          <SidebarTrigger
+            type="button"
+            aria-label="Toggle navigation"
+            className="size-11"
+          />
+          <Link
+            href="/"
+            className="flex min-h-11 items-center px-2 text-sm font-medium"
+          >
+            AI Teammates
+          </Link>
+        </header>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+          {children}
+        </div>
+      </div>
     </SidebarProvider>
   )
 }

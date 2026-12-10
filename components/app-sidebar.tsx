@@ -4,7 +4,7 @@ import { Dialog } from "@base-ui/react/dialog"
 import { UserButton } from "@clerk/nextjs"
 import { GaugeIcon, PlusIcon, SearchIcon, UsersIcon } from "lucide-react"
 import Link from "next/link"
-import { useParams, useRouter } from "next/navigation"
+import { useParams, usePathname, useRouter } from "next/navigation"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 
 import { BotDialog } from "@/components/bot-dialog"
@@ -102,8 +102,9 @@ export function AppSidebar({
   bots: Awaited<ReturnType<typeof getUserBots>>
 }) {
   const router = useRouter()
+  const pathname = usePathname()
   const { chatId: activeChatId } = useParams<{ chatId?: string }>()
-  const { isMobile, state } = useSidebar()
+  const { isMobile, setOpenMobile, state } = useSidebar()
   const isCollapsed = state === "collapsed" && !isMobile
   const createMenuTrigger = useRef<HTMLButtonElement>(null)
   const dialogAfterMenu = useRef<"bot" | "group" | null>(null)
@@ -115,6 +116,10 @@ export function AppSidebar({
     () => (/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl+K"),
     () => "Ctrl+K"
   )
+
+  useEffect(() => {
+    setOpenMobile(false)
+  }, [pathname, setOpenMobile])
 
   useEffect(() => {
     function openSearch(event: KeyboardEvent) {
@@ -161,7 +166,7 @@ export function AppSidebar({
                   size="icon"
                   aria-label="Create"
                   title={isCollapsed ? "Create" : undefined}
-                  className="self-end group-data-[collapsible=icon]:self-center aria-expanded:not-hover:bg-transparent"
+                  className="self-end group-data-[collapsible=icon]:self-center aria-expanded:not-hover:bg-transparent max-md:mr-14 max-md:size-11"
                 />
               }
             >
@@ -206,7 +211,7 @@ export function AppSidebar({
                 title={isCollapsed ? "Search chats" : undefined}
                 className={cn(
                   !isCollapsed &&
-                    "h-8 w-full min-w-0 justify-start rounded-lg border border-input bg-transparent px-2.5 py-1 text-base text-muted-foreground transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
+                    "h-11 w-full min-w-0 justify-start rounded-lg border border-input bg-transparent px-2.5 py-1 text-base text-muted-foreground transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:h-8 md:text-sm dark:bg-input/30"
                 )}
               />
             }
@@ -215,7 +220,10 @@ export function AppSidebar({
             {!isCollapsed && (
               <>
                 Search
-                <Kbd className="ml-auto bg-transparent" aria-hidden="true">
+                <Kbd
+                  className="ml-auto hidden bg-transparent md:inline-flex"
+                  aria-hidden="true"
+                >
                   {shortcut}
                 </Kbd>
               </>
@@ -233,7 +241,12 @@ export function AppSidebar({
                       aria-current={
                         chat.id === activeChatId ? "page" : undefined
                       }
-                      render={<Link href={chatHref(chat.id)} />}
+                      render={
+                        <Link
+                          href={chatHref(chat.id)}
+                          onNavigate={() => setOpenMobile(false)}
+                        />
+                      }
                       size="lg"
                       aria-label={
                         isCollapsed
@@ -325,6 +338,7 @@ export function AppSidebar({
                   ]}
                   onSelect={() => {
                     searchHandle.close()
+                    setOpenMobile(false)
                     router.push(chatHref(chat.id))
                   }}
                 >

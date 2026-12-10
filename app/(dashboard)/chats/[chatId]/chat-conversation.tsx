@@ -217,7 +217,7 @@ export function ChatConversation({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <Conversation className="min-h-0">
-        <ConversationContent className="mx-auto max-w-3xl">
+        <ConversationContent className="mx-auto w-full max-w-3xl gap-5 px-3 md:gap-8 md:px-4">
           {messages.length === 0 && <ConversationEmptyState />}
           {messages.map((message) => {
             const text = message.parts
@@ -235,12 +235,18 @@ export function ChatConversation({
             )
 
             return (
-              <Message key={message.id} from={message.role}>
+              <Message
+                key={message.id}
+                from={message.role}
+                className="max-md:max-w-full"
+              >
                 <MessageContent>
                   {message.role === "assistant" && author && (
-                    <div className="flex items-center gap-2 text-sm font-medium">
+                    <div className="flex min-w-0 items-center gap-2 text-sm font-medium">
                       <ChatAvatar seed={author.avatar} className="size-5" />
-                      {author.name}
+                      <span className="min-w-0 wrap-anywhere">
+                        {author.name}
+                      </span>
                     </div>
                   )}
                   {message.role === "assistant" && (
@@ -249,6 +255,7 @@ export function ChatConversation({
                   {text &&
                     (message.role === "assistant" ? (
                       <MessageResponse
+                        className="wrap-anywhere"
                         isAnimating={
                           status === "streaming" &&
                           message.id === messages.at(-1)?.id
@@ -257,7 +264,7 @@ export function ChatConversation({
                         {text}
                       </MessageResponse>
                     ) : (
-                      <p className="wrap-break-word whitespace-pre-wrap">
+                      <p className="wrap-anywhere whitespace-pre-wrap">
                         {text}
                       </p>
                     ))}
@@ -275,7 +282,7 @@ export function ChatConversation({
       </Conversation>
 
       <form
-        className="mx-auto w-full max-w-3xl shrink-0 p-4"
+        className="mx-auto w-full max-w-3xl shrink-0 px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:p-4"
         onSubmit={(event) => void handleSubmit(submit)(event)}
       >
         <FieldGroup>
@@ -287,7 +294,7 @@ export function ChatConversation({
               <InputGroupTextarea
                 id="chat-message"
                 placeholder="Type a message"
-                className="max-h-40"
+                className="max-h-[min(10rem,25dvh)] min-h-12 md:min-h-16"
                 aria-invalid={!!errors.text}
                 aria-describedby={
                   errors.text ? "chat-message-error" : undefined
@@ -305,6 +312,7 @@ export function ChatConversation({
                 {isResponding ? (
                   <InputGroupButton
                     type="button"
+                    className="max-md:min-h-11"
                     disabled={stopping}
                     onClick={() => void stopReply()}
                   >
@@ -313,6 +321,7 @@ export function ChatConversation({
                 ) : (
                   <InputGroupButton
                     type="submit"
+                    className="max-md:min-h-11"
                     variant="default"
                     disabled={
                       isSubmitting ||
@@ -327,7 +336,7 @@ export function ChatConversation({
             </InputGroup>
             <FieldError id="chat-message-error" errors={[errors.text]} />
             {(notice || replyError) && (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 wrap-anywhere">
                 <FieldError>{notice || replyError}</FieldError>
                 {!isResponding && latestUser && (
                   <Button

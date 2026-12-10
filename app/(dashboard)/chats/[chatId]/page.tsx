@@ -47,7 +47,7 @@ export default async function Page({
   const desktopPanelId =
     chat.kind === "direct" ? `chat-desktop-${chat.id}` : undefined
   const conversation = (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
       <ChatHeader chat={chat} bots={bots} desktopPanelId={desktopPanelId} />
       <ChatConversation
         key={chat.id}
@@ -69,7 +69,7 @@ export default async function Page({
   )
 
   return (
-    <div className="h-dvh min-h-0">
+    <main className="min-h-0 min-w-0 flex-1">
       {desktopPanelId ? (
         <ChatDesktopProvider key={chat.id}>
           <ChatDesktopLayout chatId={chat.id} panelId={desktopPanelId}>
@@ -79,6 +79,6 @@ export default async function Page({
       ) : (
         conversation
       )}
-    </div>
+    </main>
   )
 }

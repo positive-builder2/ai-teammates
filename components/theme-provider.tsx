@@ -53,6 +53,7 @@ function ThemeToggle() {
       type="button"
       variant="ghost"
       size="icon-sm"
+      className="max-md:size-11"
       aria-label="Toggle light and dark theme"
       title="Toggle theme"
       onClick={toggleTheme}

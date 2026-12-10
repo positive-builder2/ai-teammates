@@ -52,7 +52,12 @@ export function ChatBotSelector({
     <ModelSelector open={open} onOpenChange={setOpen}>
       <ModelSelectorTrigger
         disabled={!bots.length}
-        render={<InputGroupButton type="button" className="mr-auto min-w-0" />}
+        render={
+          <InputGroupButton
+            type="button"
+            className="mr-auto min-w-0 shrink max-md:min-h-11"
+          />
+        }
         aria-label={selected ? `Talk to ${selected.name}` : "Choose a bot"}
       >
         {selected && <ChatAvatar seed={selected.avatar} className="size-4" />}
