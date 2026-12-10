@@ -1,6 +1,7 @@
 "use client"
 
 import type RFB from "@novnc/novnc"
+import { ArrowLeftIcon } from "lucide-react"
 import {
   createContext,
   useContext,
@@ -8,9 +9,16 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react"
 
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import {
   Empty,
   EmptyDescription,
@@ -31,6 +39,7 @@ import {
   usageLimitStatus,
 } from "@/lib/billing"
 import type { getBotDesktop } from "@/lib/daytona"
+import { cn } from "@/lib/utils"
 
 type DesktopResponse =
   | Awaited<ReturnType<typeof getBotDesktop>>
@@ -66,7 +75,9 @@ const desktopMessages = {
 
 const ChatDesktopContext = createContext<{
   open: boolean
-  toggle: () => void
+  isMobile: boolean
+  setOpen: (open: boolean) => void
+  triggerRef: RefObject<HTMLButtonElement | null>
 } | null>(null)
 
 function useChatDesktop() {
@@ -78,11 +89,11 @@ function useChatDesktop() {
 
 export function ChatDesktopProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
+  const isMobile = useIsMobile()
+  const triggerRef = useRef<HTMLButtonElement>(null)
 
   return (
-    <ChatDesktopContext
-      value={{ open, toggle: () => setOpen((open) => !open) }}
-    >
+    <ChatDesktopContext value={{ open, isMobile, setOpen, triggerRef }}>
       {children}
     </ChatDesktopContext>
   )
@@ -95,11 +106,12 @@ export function ChatDesktopToggle({
   panelId: string
   children: ReactNode
 }) {
-  const { open, toggle } = useChatDesktop()
+  const { open, isMobile, setOpen, triggerRef } = useChatDesktop()
   const { checkPaidAccess } = usePaidAccess()
 
   return (
     <Button
+      ref={triggerRef}
       type="button"
       variant="secondary"
       size="icon-sm"
@@ -107,8 +119,9 @@ export function ChatDesktopToggle({
       aria-label="Desktop"
       aria-expanded={open}
       aria-controls={open ? panelId : undefined}
+      aria-haspopup={isMobile ? "dialog" : undefined}
       onClick={() => {
-        if (open || checkPaidAccess()) toggle()
+        if (open || checkPaidAccess()) setOpen(!open)
       }}
     >
       {children}
@@ -125,33 +138,50 @@ export function ChatDesktopLayout({
   panelId: string
   children: ReactNode
 }) {
-  const { open } = useChatDesktop()
-  const isMobile = useIsMobile()
+  const { open, isMobile, setOpen, triggerRef } = useChatDesktop()
 
   return (
-    <ResizablePanelGroup
-      orientation={isMobile ? "vertical" : "horizontal"}
-      resizeTargetMinimumSize={{ coarse: 32, fine: 10 }}
-    >
-      <ResizablePanel id="chat">{children}</ResizablePanel>
-      {open && (
-        <>
-          <ResizableHandle withHandle aria-label="Resize desktop panel" />
-          <ResizablePanel
+    <>
+      <ResizablePanelGroup resizeTargetMinimumSize={{ coarse: 32, fine: 10 }}>
+        <ResizablePanel id="chat">{children}</ResizablePanel>
+        {open && !isMobile && (
+          <>
+            <ResizableHandle withHandle aria-label="Resize desktop panel" />
+            <ResizablePanel
+              id={panelId}
+              defaultSize="35%"
+              minSize="20%"
+              maxSize="60%"
+            >
+              <ChatDesktopViewer chatId={chatId} />
+            </ResizablePanel>
+          </>
+        )}
+      </ResizablePanelGroup>
+      {isMobile && (
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent
             id={panelId}
-            defaultSize="35%"
-            minSize="20%"
-            maxSize={isMobile ? "45%" : "60%"}
+            showCloseButton={false}
+            finalFocus={triggerRef}
+            className="inset-0 flex h-dvh max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:max-w-none"
           >
-            <ChatDesktopViewer chatId={chatId} />
-          </ResizablePanel>
-        </>
+            <DialogTitle className="sr-only">Bot desktop</DialogTitle>
+            {open && <ChatDesktopViewer chatId={chatId} fullScreen />}
+          </DialogContent>
+        </Dialog>
       )}
-    </ResizablePanelGroup>
+    </>
   )
 }
 
-function ChatDesktopViewer({ chatId }: { chatId: string }) {
+function ChatDesktopViewer({
+  chatId,
+  fullScreen = false,
+}: {
+  chatId: string
+  fullScreen?: boolean
+}) {
   const { showUpgradeToast, showUsageLimitToast } = usePaidAccess()
   const screen = useRef<HTMLDivElement>(null)
   const [attempt, setAttempt] = useState(0)
@@ -260,13 +290,28 @@ function ChatDesktopViewer({ chatId }: { chatId: string }) {
       aria-label="Bot desktop"
       className="flex h-full min-h-0 min-w-0 flex-col"
     >
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3">
-        <h2 className="text-sm font-medium">Desktop</h2>
+      <div
+        className={cn(
+          "flex shrink-0 items-center justify-between gap-2 border-b px-3",
+          fullScreen ? "h-14" : "h-10"
+        )}
+      >
+        {fullScreen ? (
+          <DialogClose
+            render={<Button type="button" variant="ghost" className="h-11" />}
+          >
+            <ArrowLeftIcon data-icon="inline-start" aria-hidden="true" />
+            Back to chat
+          </DialogClose>
+        ) : (
+          <h2 className="text-sm font-medium">Desktop</h2>
+        )}
         {canReconnect && (
           <Button
             type="button"
             variant="ghost"
-            size="xs"
+            size={fullScreen ? "default" : "xs"}
+            className={cn(fullScreen && "h-11")}
             onClick={() => {
               setStatus("loading")
               setAttempt((attempt) => attempt + 1)

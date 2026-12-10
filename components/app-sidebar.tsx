@@ -273,14 +273,18 @@ export function AppSidebar({
                 size="lg"
                 className={cn(
                   "hover:bg-sidebar-accent! hover:text-sidebar-accent-foreground! focus-visible:ring-2! active:bg-sidebar-accent! active:text-sidebar-accent-foreground!",
-                  isCollapsed ? "mx-auto" : "w-full! justify-start!"
+                  isCollapsed ? "justify-center!" : "w-full! justify-start!"
                 )}
                 render={({ className }) => (
                   <UserButton
                     showName={!isCollapsed}
                     appearance={{
                       elements: {
-                        rootBox: { display: "block", width: "100%" },
+                        rootBox: {
+                          display: isCollapsed ? "flex" : "block",
+                          justifyContent: "center",
+                          width: "100%",
+                        },
                         userButtonTrigger: className,
                         userButtonBox: cn(
                           "w-full min-w-0 gap-2",
