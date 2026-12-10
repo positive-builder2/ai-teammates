@@ -24,6 +24,14 @@ import { getUsagePeriod } from "@/lib/usage-period"
 
 type BotActionResult = { ok: true } | { ok: false; error: string }
 
+async function releaseFailedBotCreation(botId: string) {
+  try {
+    await releaseSandboxCreation(botId)
+  } catch (error) {
+    console.error("Could not release bot creation slot", botId, error)
+  }
+}
+
 export async function createBot(input: unknown): Promise<BotActionResult> {
   const { userId, has } = await auth.protect()
   if (!has({ plan: paidPlan })) return { ok: false, error: paidPlanRequired }
@@ -41,18 +49,14 @@ export async function createBot(input: unknown): Promise<BotActionResult> {
     if (!(await reserveSandboxCreation(period, botId))) {
       return { ok: false, error: sandboxSlotsFull }
     }
-    try {
-      const lease = await authorizeSandboxTime(
-        period,
-        botId,
-        botSandboxStartupSeconds + 20
-      )
-      if (!lease) throw new UsageLimitError("sandbox_seconds")
-    } catch (error) {
-      await releaseSandboxCreation(botId)
-      throw error
-    }
+    const lease = await authorizeSandboxTime(
+      period,
+      botId,
+      botSandboxStartupSeconds + 20
+    )
+    if (!lease) throw new UsageLimitError("sandbox_seconds")
   } catch (error) {
+    await releaseFailedBotCreation(botId)
     if (error instanceof UsageLimitError)
       return { ok: false, error: error.message }
     console.error("Could not reserve bot usage", error)
@@ -66,6 +70,7 @@ export async function createBot(input: unknown): Promise<BotActionResult> {
   try {
     sandboxId = await createBotSandbox(botId)
   } catch (error) {
+    await releaseFailedBotCreation(botId)
     console.error("Could not create Daytona sandbox for bot", botId, error)
     return {
       ok: false,
@@ -99,7 +104,6 @@ export async function createBot(input: unknown): Promise<BotActionResult> {
 
       if (!savedBot) {
         await deleteBotSandbox(sandboxId)
-        await releaseSandboxCreation(botId)
         return { ok: false, error: "Could not create the bot. Try again." }
       }
     } catch {
@@ -111,6 +115,8 @@ export async function createBot(input: unknown): Promise<BotActionResult> {
         ok: false,
         error: "Could not confirm bot creation. Refresh and check your bots.",
       }
+    } finally {
+      await releaseFailedBotCreation(botId)
     }
   }
 
