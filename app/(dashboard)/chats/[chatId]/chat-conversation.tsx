@@ -24,6 +24,7 @@ import {
 } from "@/components/ai-elements/message"
 import { ChatBotSelector, ChatToolCalls } from "@/components/chat"
 import { ChatAvatar } from "@/components/chat-avatar"
+import { useDesktopReplyStatus } from "@/components/chat-desktop"
 import { Button } from "@/components/ui/button"
 import {
   Field,
@@ -39,9 +40,23 @@ import {
 } from "@/components/ui/input-group"
 import { usePaidAccess } from "@/hooks/use-paid-access"
 import { paidPlanRequired, paidPlanRequiredStatus } from "@/lib/billing"
-import { chatMessageSchema, type ChatMessage } from "@/lib/chat-message"
+import {
+  chatMessageSchema,
+  type ActiveReplyConflict,
+  type ChatMessage,
+} from "@/lib/chat-message"
 
 type GroupBot = { id: string; name: string; avatar: string }
+
+class ActiveReplyError extends Error {
+  constructor(readonly conflict: ActiveReplyConflict) {
+    super("A reply is already in progress.")
+  }
+}
+
+function isVisibleToolCall(part: ChatMessage["parts"][number]) {
+  return isToolUIPart(part) && getToolName(part) !== "view_screen"
+}
 
 const ChatMessageRow = memo(function ChatMessageRow({
   message,
@@ -57,9 +72,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
     .map((part) => part.text)
     .join("\n\n")
 
-  const hasVisibleCalls = message.parts.some(
-    (part) => isToolUIPart(part) && getToolName(part) !== "view_screen"
-  )
+  const hasVisibleCalls = message.parts.some(isVisibleToolCall)
   if (!text && !hasVisibleCalls) return null
   const author = groupBots?.find((bot) => bot.id === message.metadata?.botId)
 
@@ -113,6 +126,7 @@ export function ChatConversation({
   )
   const recipient = groupBots?.find((bot) => bot.id === botId)
   const sending = useRef(false)
+  const activeReplyConflict = useRef<ActiveReplyConflict>(undefined)
   const [resumeOnMount] = useState(!!pendingRequestId)
   const [stopping, setStopping] = useState(false)
   const [notice, setNotice] = useState(
@@ -139,6 +153,17 @@ export function ChatConversation({
         const response = await fetch(input, init)
         if (response.status === paidPlanRequiredStatus)
           throw new Error(paidPlanRequired)
+        if (response.status === 409) {
+          if (
+            response.headers.get("content-type")?.includes("application/json")
+          ) {
+            const conflict = (await response.json()) as ActiveReplyConflict
+            if (conflict.code === "active-reply")
+              throw new ActiveReplyError(conflict)
+          } else {
+            throw new Error(await response.text())
+          }
+        }
         return response
       },
       onChatSendMessage: (_response, { trigger, messages }) => {
@@ -172,35 +197,79 @@ export function ChatConversation({
                 },
         }
       },
-      prepareReconnectToStreamRequest: ({ id, api }) => ({
-        api:
-          requestId && api === `${replyApi}/${id}/stream`
-            ? `${replyApi}/${requestId}/stream`
-            : api,
-      }),
+      prepareReconnectToStreamRequest: ({ id, api, requestMetadata }) => {
+        const resumeId =
+          typeof requestMetadata === "string" ? requestMetadata : requestId
+        return {
+          api:
+            resumeId && api === `${replyApi}/${id}/stream`
+              ? `${replyApi}/${encodeURIComponent(resumeId)}/stream`
+              : api,
+        }
+      },
     })
     return Object.assign(transport, { resumeStreamIsReplay: true })
   }, [chatId, requestId, getValues, reset])
-  const { messages, sendMessage, status, error, stop, regenerate, clearError } =
-    useChat<ChatMessage>({
-      id: chatId,
-      messages: initialMessages,
-      resume: resumeOnMount,
-      transport,
-      throttle: 32,
-      onError: (error) => {
-        if (error.message === paidPlanRequired) showUpgradeToast()
-      },
-      onFinish: ({ isAbort, isError }) => {
-        if (!isAbort && !isError) router.refresh()
-      },
-    })
+  const {
+    messages,
+    setMessages,
+    sendMessage,
+    resumeStream,
+    status,
+    error,
+    stop,
+    regenerate,
+    clearError,
+  } = useChat<ChatMessage>({
+    id: chatId,
+    messages: initialMessages,
+    resume: resumeOnMount,
+    transport,
+    throttle: 32,
+    onError: (error) => {
+      if (error instanceof ActiveReplyError)
+        activeReplyConflict.current = error.conflict
+      if (error.message === paidPlanRequired) showUpgradeToast()
+    },
+    onFinish: ({ isAbort, isError }) => {
+      if (!isAbort && !isError) router.refresh()
+    },
+  })
   const isResponding = status === "submitted" || status === "streaming"
+  useDesktopReplyStatus(isResponding)
   const latestUser = messages.findLast((message) => message.role === "user")
-  const streamingMessageId =
-    status === "streaming" ? messages.at(-1)?.id : undefined
+  const streamingMessage = status === "streaming" ? messages.at(-1) : undefined
+  const showReplyProgress =
+    isResponding &&
+    !(
+      streamingMessage?.role === "assistant" &&
+      streamingMessage.parts.some((part) =>
+        part.type === "text" ? part.text.length > 0 : isVisibleToolCall(part)
+      )
+    )
   const replyError =
-    error?.message === paidPlanRequired ? undefined : error?.message
+    error instanceof ActiveReplyError || error?.message === paidPlanRequired
+      ? undefined
+      : error?.message
+
+  async function sendOrResume(id: string, send: () => Promise<void>) {
+    sending.current = true
+    setRequestId(id)
+    setNotice("")
+    try {
+      await send()
+      const conflict = activeReplyConflict.current
+      if (!conflict) return
+
+      // The POST has settled and the saved transcript excludes the rejected turn.
+      setMessages(conflict.messages)
+      setRequestId(conflict.requestId)
+      await resumeStream({ metadata: conflict.requestId })
+    } finally {
+      sending.current = false
+      activeReplyConflict.current = undefined
+    }
+  }
 
   async function submit({ text }: { text: string }) {
     if (
@@ -212,20 +281,15 @@ export function ChatConversation({
       return
     if (!checkPaidAccess()) return
 
-    sending.current = true
     const id = crypto.randomUUID()
-    setRequestId(id)
-    setNotice("")
-    try {
-      await sendMessage({
+    await sendOrResume(id, () =>
+      sendMessage({
         id,
         role: "user",
         parts: [{ type: "text", text }],
         metadata: recipient ? { botId: recipient.id } : undefined,
       })
-    } finally {
-      sending.current = false
-    }
+    )
   }
 
   async function stopReply() {
@@ -256,15 +320,10 @@ export function ChatConversation({
     if (!latestUser || isResponding || sending.current || stopping) return
     if (!checkPaidAccess()) return
 
-    sending.current = true
     const id = crypto.randomUUID()
-    setRequestId(id)
-    setNotice("")
-    try {
-      await regenerate({ messageId: latestUser.id, body: { requestId: id } })
-    } finally {
-      sending.current = false
-    }
+    await sendOrResume(id, () =>
+      regenerate({ messageId: latestUser.id, body: { requestId: id } })
+    )
   }
 
   return (
@@ -277,12 +336,14 @@ export function ChatConversation({
               key={message.id}
               message={message}
               groupBots={groupBots}
-              isAnimating={message.id === streamingMessageId}
+              isAnimating={message.id === streamingMessage?.id}
             />
           ))}
-          {status === "submitted" && (
-            <p className="text-sm text-muted-foreground">
-              Waiting for a reply…
+          {showReplyProgress && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {status === "submitted"
+                ? "Waiting for a reply…"
+                : "Reply in progress…"}
             </p>
           )}
         </ConversationContent>

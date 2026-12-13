@@ -1,32 +1,31 @@
 import { RetryableError, sleep } from "workflow"
 
 import { stopBotSandbox } from "@/lib/daytona"
-import { closeSandboxLease, getOpenSandboxLease } from "@/lib/db/usage"
+import { closeExpiredSandboxLease } from "@/lib/db/usage"
 
 async function stopExpiredSandbox(leaseId: string) {
   "use step"
 
-  const lease = await getOpenSandboxLease(leaseId)
-  if (!lease?.resource || !lease.expiresAt) return
-  const remaining = lease.expiresAt.getTime() - Date.now()
-  if (remaining > 0)
-    throw new RetryableError("Sandbox session is still active", {
-      retryAfter: remaining,
-    })
   try {
-    await stopBotSandbox(lease.resource)
+    return await closeExpiredSandboxLease(leaseId, stopBotSandbox)
   } catch {
-    throw new RetryableError("Daytona could not stop the expired sandbox", {
+    throw new RetryableError("Could not close the expired sandbox session", {
       retryAfter: "30s",
     })
   }
-  await closeSandboxLease(leaseId)
 }
 stopExpiredSandbox.maxRetries = 100
 
 export async function expireSandboxLease(leaseId: string, expiresAt: number) {
   "use workflow"
 
-  await sleep(new Date(expiresAt))
-  await stopExpiredSandbox(leaseId)
+  // The stop step checks the persisted deadline, including for old runs
+  // with an invalid deadline argument.
+  const deadline = new Date(expiresAt)
+  if (Number.isFinite(deadline.getTime())) await sleep(deadline)
+  let remaining = await stopExpiredSandbox(leaseId)
+  while (remaining > 0) {
+    await sleep(new Date(Date.now() + remaining))
+    remaining = await stopExpiredSandbox(leaseId)
+  }
 }

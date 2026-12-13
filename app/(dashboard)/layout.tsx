@@ -4,19 +4,29 @@ import Link from "next/link"
 
 import { AppSidebar } from "@/components/app-sidebar"
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
+import { isNeonConnectionError } from "@/lib/db/neon-connection"
 import { SIDEBAR_COOKIE_NAME } from "@/lib/sidebar-cookie"
 import { getUserBots, getUserChats } from "@/queries/bot"
+
+import { DatabaseUnavailable } from "./database-unavailable"
 
 export default async function DashboardLayout({
   children,
 }: Readonly<{
   children: React.ReactNode
 }>) {
-  const [chats, bots, cookieStore] = await Promise.all([
+  const dashboardData = await Promise.all([
     getUserChats(),
     getUserBots(),
     cookies(),
-  ])
+  ]).catch((error: unknown) => {
+    if (!isNeonConnectionError(error)) throw error
+    console.warn("The dashboard could not connect to Neon.")
+    return null
+  })
+  if (!dashboardData) return <DatabaseUnavailable />
+
+  const [chats, bots, cookieStore] = dashboardData
   const defaultOpen = cookieStore.get(SIDEBAR_COOKIE_NAME)?.value !== "false"
   const now = new Date()
   const sidebarChats = chats.map((chat) => ({

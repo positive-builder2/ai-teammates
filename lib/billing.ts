@@ -9,6 +9,9 @@ export const usageLimits = {
 } as const
 
 export const sandboxSlotLimit = 2
+export const sandboxLeaseSeconds = 5 * 60
+export const sandboxSessionEnding =
+  "The sandbox session is ending. Try again shortly."
 
 export type UsageKind = keyof typeof usageLimits
 

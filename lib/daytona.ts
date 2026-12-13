@@ -2,6 +2,7 @@ import "server-only"
 
 import {
   Daytona,
+  DaytonaConflictError,
   DaytonaConnectionError,
   DaytonaError,
   DaytonaGoneError,
@@ -10,9 +11,12 @@ import {
 } from "@daytona/sdk"
 import { setTimeout as delay } from "node:timers/promises"
 
+import { sandboxLeaseSeconds } from "@/lib/billing"
+
 const daytona = new Daytona()
 export const botMemoryFile = "MEMORY.md"
 const noVncPort = 6080
+const sandboxAutoStopMinutes = Math.ceil(sandboxLeaseSeconds / 60)
 export const botSandboxName = (botId: string) => `bot-${botId}`
 export const botSandboxStartupSeconds = 75
 const desktopConnectionTimeout = 30
@@ -82,32 +86,55 @@ export async function ensureComputerUse(
   throw new DaytonaTimeoutError("The sandbox desktop did not become ready.")
 }
 
-export async function getBotDesktop(sandboxId: string, expiresAt: number) {
+export async function getBotDesktop(
+  sandboxId: string,
+  expiresAt: number,
+  watch = false
+) {
   try {
-    const sandbox = await connectBotSandbox(sandboxId, desktopConnectionTimeout)
-    switch (sandbox.state) {
-      case "destroyed":
-      case "destroying":
+    const sandbox = watch
+      ? await daytona.v0.get(sandboxId)
+      : await connectBotSandbox(sandboxId, desktopConnectionTimeout)
+    if (watch) {
+      if (sandbox.state === "destroyed" || sandbox.state === "destroying")
         return { status: "missing" } as const
-      case "stopped":
-      case "stopping":
-      case "archived":
-      case "archiving":
-      case "paused":
-      case "pausing":
-        return { status: "stopped" } as const
-      case "started":
-        break
-      default:
-        return { status: "disconnected" } as const
+      if (sandbox.state !== "started") return { status: "waiting" } as const
+      try {
+        if (!(await sandbox.computerUse.getProcessStatus("novnc")).running)
+          return { status: "waiting" } as const
+      } catch (error) {
+        if (
+          error instanceof DaytonaNotFoundError ||
+          isTransientSandboxError(error)
+        )
+          return { status: "waiting" } as const
+        throw error
+      }
+    } else {
+      switch (sandbox.state) {
+        case "destroyed":
+        case "destroying":
+          return { status: "missing" } as const
+        case "stopped":
+        case "stopping":
+        case "archived":
+        case "archiving":
+        case "paused":
+        case "pausing":
+          return { status: "stopped" } as const
+        case "started":
+          break
+        default:
+          return { status: "disconnected" } as const
+      }
+      await ensureBotDesktop(sandbox, "novnc")
     }
 
-    await ensureBotDesktop(sandbox, "novnc")
-
     const seconds = Math.floor((expiresAt - Date.now()) / 1000)
-    if (seconds <= 0) return { status: "stopped" } as const
+    if (seconds <= 0) return { status: watch ? "waiting" : "stopped" } as const
     const preview = await sandbox.getSignedPreviewUrl(noVncPort, seconds)
-    const url = new URL("/websockify", preview.url)
+    const url = new URL(preview.url)
+    url.pathname = "/websockify"
     url.protocol = "wss:"
     return { status: "ready", url: url.href, expiresAt } as const
   } catch (error) {
@@ -117,27 +144,74 @@ export async function getBotDesktop(sandboxId: string, expiresAt: number) {
     ) {
       return { status: "missing" } as const
     }
+    if (watch && isTransientSandboxError(error))
+      return { status: "waiting" } as const
     return { status: "disconnected" } as const
   }
 }
 
 export async function connectBotSandbox(sandboxId: string, timeout = 30) {
-  const sandbox = await daytona.v0.get(sandboxId)
+  let sandbox = await daytona.v0.get(sandboxId)
+  const deadline = Date.now() + timeout * 1000
+  function remainingSeconds() {
+    const remaining = (deadline - Date.now()) / 1000
+    if (remaining <= 0)
+      throw new DaytonaTimeoutError("Timed out connecting to the sandbox.")
+    return remaining
+  }
+
+  if (sandbox.state === "stopping") {
+    await sandbox.waitUntilStopped(remainingSeconds())
+    await sandbox.refreshData()
+  }
   if (sandbox.state === "destroyed" || sandbox.state === "destroying") {
     throw new DaytonaGoneError("The bot's sandbox has been removed.")
   }
   if (sandbox.state === "error" && sandbox.recoverable) {
-    await sandbox.recover(timeout)
+    await sandbox.recover(remainingSeconds())
   } else if (
     sandbox.state === "stopped" ||
     sandbox.state === "archived" ||
     sandbox.state === "paused"
   ) {
-    await sandbox.start(timeout)
-  } else if (sandbox.state !== "started") {
-    await sandbox.waitUntilStarted(timeout)
+    try {
+      await sandbox.start(remainingSeconds())
+    } catch (error) {
+      if (!(error instanceof DaytonaConflictError)) throw error
+      // Another authorized request may have won the race to start it.
+      sandbox = await daytona.v0.get(sandboxId)
+      if (
+        sandbox.state !== "started" &&
+        sandbox.state !== "starting" &&
+        sandbox.state !== "restoring" &&
+        sandbox.state !== "resuming"
+      )
+        throw error
+    }
   }
 
+  if (sandbox.state !== "started")
+    await sandbox.waitUntilStarted(remainingSeconds())
+
+  if (sandbox.autoStopInterval !== sandboxAutoStopMinutes) {
+    try {
+      await sandbox.setAutostopInterval(sandboxAutoStopMinutes)
+    } catch (error) {
+      if (!(error instanceof DaytonaError)) throw error
+      console.warn("Could not update the sandbox idle timeout", {
+        status: error.statusCode,
+      })
+    }
+  }
+
+  try {
+    await sandbox.refreshActivity()
+  } catch (error) {
+    if (!(error instanceof DaytonaError)) throw error
+    console.warn("Could not refresh sandbox activity", {
+      status: error.statusCode,
+    })
+  }
   return sandbox
 }
 
@@ -156,7 +230,7 @@ export async function createBotSandbox(botId: string): Promise<string> {
   const sandbox = await daytona.v0.create(
     {
       name: botSandboxName(botId),
-      autoStopInterval: 1,
+      autoStopInterval: sandboxAutoStopMinutes,
       autoDeleteInterval: -1,
     },
     { timeout: botSandboxStartupSeconds }

@@ -5,7 +5,7 @@ import {
   ChatDesktopProvider,
 } from "@/components/chat-desktop"
 import { ChatHeader } from "@/components/chat-header"
-import type { ChatMessage } from "@/lib/chat-message"
+import { chatMessagesFromTurns } from "@/lib/chat-message"
 import { getUserBots } from "@/queries/bot"
 import { getChat } from "@/queries/chats"
 
@@ -23,26 +23,7 @@ export default async function Page({
 
   const { turns, ...chat } = result
   const bots = chat.kind === "group" ? await getUserBots() : []
-  const messages = turns.flatMap<ChatMessage>(
-    ({ messageId, userText, assistantText, attempt }) => [
-      {
-        id: messageId,
-        role: "user",
-        metadata: attempt?.botId ? { botId: attempt.botId } : undefined,
-        parts: [{ type: "text", text: userText }],
-      },
-      ...(assistantText
-        ? [
-            {
-              id: `reply-${messageId}`,
-              role: "assistant" as const,
-              metadata: attempt?.botId ? { botId: attempt.botId } : undefined,
-              parts: [{ type: "text" as const, text: assistantText }],
-            },
-          ]
-        : []),
-    ]
-  )
+  const messages = chatMessagesFromTurns(turns)
   const latestAttempt = turns.at(-1)?.attempt
   const desktopPanelId =
     chat.kind === "direct" ? `chat-desktop-${chat.id}` : undefined

@@ -43,3 +43,15 @@ next-env.d.ts
 .trigger
 .workflow-data/
 /.swc
+
+# Committable environment template
+!/.env.example
+
+# Browser sessions and raw evaluation or recording data
+/playwright/.auth/
+/playwright-report/
+/test-results/
+/evals/results/*.local.json
+/evals/results/live/
+/assets/demo/raw/
+/assets/screenshots/raw/

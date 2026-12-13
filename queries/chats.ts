@@ -4,6 +4,7 @@ import { auth } from "@clerk/nextjs/server"
 import { and, asc, eq, exists, isNotNull, or, sql } from "drizzle-orm"
 
 import { db } from "@/lib/db"
+import { retryNeonRead } from "@/lib/db/neon-connection"
 import {
   ownedChatTurnsQuery,
   submissionAttemptsQuery,
@@ -156,10 +157,9 @@ export async function getChat(chatId: string) {
     )
     .orderBy(asc(members.joinedAt), asc(members.id))
 
-  const [rows, turns] = await db.batch([
-    chatQuery,
-    ownedChatTurnsQuery(chatId, userId),
-  ])
+  const [rows, turns] = await retryNeonRead(() =>
+    db.batch([chatQuery, ownedChatTurnsQuery(chatId, userId)])
+  )
   const first = rows[0]
   if (!first) return
   return {

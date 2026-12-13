@@ -12,12 +12,18 @@ import { FatalError } from "workflow"
 import { start } from "workflow/api"
 import { HookConflictError } from "workflow/errors"
 
+import { sandboxSessionEnding } from "@/lib/billing"
 import {
   botSandboxName,
   connectBotSandbox,
   isTransientSandboxError,
+  stopBotSandbox,
 } from "@/lib/daytona"
-import { reserveSandboxTime, UsageLimitError } from "@/lib/db/usage"
+import {
+  closeExpiredSandboxLease,
+  reserveSandboxTime,
+  UsageLimitError,
+} from "@/lib/db/usage"
 import type { UsagePeriod } from "@/lib/usage-period"
 import { expireSandboxLease } from "@/workflows/sandbox-expiry"
 
@@ -32,12 +38,14 @@ export async function authorizeSandboxTime(
   botId: string,
   minimumSeconds: number
 ) {
-  const lease = await reserveSandboxTime(
-    period,
-    botSandboxName(botId),
-    minimumSeconds + 10
-  )
-  if (!lease) return null
+  const sandbox = botSandboxName(botId)
+  const reserve = () => reserveSandboxTime(period, sandbox, minimumSeconds + 10)
+  let lease = await reserve()
+  if (lease && "expiredLeaseId" in lease) {
+    await closeExpiredSandboxLease(lease.expiredLeaseId, stopBotSandbox)
+    lease = await reserve()
+  }
+  if (!lease || "expiredLeaseId" in lease) return null
   try {
     await start(expireSandboxLease, [lease.id, lease.expiresAt], {
       hook: { token: `sandbox-expiry:${lease.id}`, minRetention: "1 day" },
@@ -59,8 +67,7 @@ export async function connectMeteredSandbox(
       usage.botId,
       seconds + operationSeconds
     )
-    if (!lease)
-      throw new FatalError("The sandbox session is ending. Try again shortly.")
+    if (!lease) throw new FatalError(sandboxSessionEnding)
     return connectBotSandbox(usage.sandboxId, seconds)
   }
 

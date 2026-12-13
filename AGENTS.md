@@ -79,3 +79,13 @@ Dart or C# API attributed to DiceBear is invented rather than outdated.
 
 This project has Trigger.dev agent skills installed in `.agents/skills/`. Before writing or changing Trigger.dev code (background tasks, scheduled tasks, realtime, or chat.agent AI agents), load the most relevant skill: `trigger-authoring-chat-agent`, `trigger-authoring-tasks`, `trigger-chat-agent-advanced`.
 <!-- TRIGGER.DEV SKILLS END -->
+
+## Architecture and verification
+
+- The App Router uses Clerk for authentication and Pro entitlements, Neon and Drizzle for data, and Vercel Workflow for replies and sandbox expiry. The agent uses Gemini and Daytona tools. Read [the architecture](docs/ARCHITECTURE.md) and [reply lifecycle](docs/AGENT_EXECUTION.md) before changing these paths.
+- Use Node.js 22.18 or newer, `npm ci`, and `npm run dev` for local development and evaluations. Run `npm run lint`, `npm run typecheck`, and `node evals/runners/run.mjs` before handing off. Run `npm run build` when changing build, routes, or workflow transforms.
+- Scope reads and mutations to the authenticated owner on the server. Keep Railway Workflow endpoints on loopback and treat desktop links as short-lived credentials. Keep secrets, browser storage, private transcripts, and raw provider logs out of source, screenshots, and published results.
+- Preserve pending-attempt guards, stream offsets, and cancellation semantics. For external mutations, account for partially completed actions and replay. Keep lease accounting and expiry aligned with provider calls. Sandbox-local memory has the same lifecycle as the sandbox.
+- Reference source paths in design docs and update affected Mermaid diagrams with behavior changes. Record whether evidence comes from code, local or mocked tests, or a live run.
+- Keep default evaluations credential-free. Use synthetic fixtures and write sanitized results with environment, model, configuration, and sample sizes. Get approval before paid calls or cloud provisioning.
+- For handoff, review the diff, run relevant checks, verify changed links and diagrams, and report blocked checks and observed failures.

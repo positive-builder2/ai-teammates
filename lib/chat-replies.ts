@@ -12,6 +12,7 @@ import {
   WorkflowStartError,
 } from "workflow/errors"
 
+import { sandboxSessionEnding, usageLimitMessages } from "@/lib/billing"
 import {
   attachReplyRun,
   endPendingReply,
@@ -105,7 +106,12 @@ export function replyStream(attempt: ReplyAttempt, startIndex = 0) {
         transform(part, controller) {
           // Preserve tool lifecycle and replay indexes while keeping internal results private.
           controller.enqueue(
-            part.type === "tool-result" && part.toolName === "view_screen"
+            part.type === "tool-result" &&
+              (part.toolName === "view_screen" ||
+                (part.toolName === "browser_search" &&
+                  part.output &&
+                  typeof part.output === "object" &&
+                  "base64" in part.output))
               ? { ...part, output: { inspected: true } }
               : part.type === "tool-result" &&
                   part.toolName === "read_memory" &&
@@ -122,7 +128,15 @@ export function replyStream(attempt: ReplyAttempt, startIndex = 0) {
       createModelCallToUIChunkTransform({
         uiStartIndex: startIndex,
         sendReasoning: false,
-        onError: () => replyError,
+        onError: (error) => {
+          if (typeof error === "string") {
+            if (error.includes(sandboxSessionEnding))
+              return sandboxSessionEnding
+            if (error.includes(usageLimitMessages.sandbox_seconds))
+              return usageLimitMessages.sandbox_seconds
+          }
+          return replyError
+        },
       })
     )
     .pipeThrough(

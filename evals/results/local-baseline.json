@@ -1,0 +1,179 @@
+{
+  "schemaVersion": 1,
+  "startedAt": "2026-12-13T18:02:08.806Z",
+  "finishedAt": "2026-12-13T18:02:09.739Z",
+  "environment": {
+    "node": "v22.23.1",
+    "platform": "linux",
+    "architecture": "x64"
+  },
+  "configuration": {
+    "runner": "node:test",
+    "cases": [
+      "evals/cases/deterministic.test.mjs",
+      "evals/cases/mocked.test.mjs"
+    ],
+    "infrastructure": "in-memory service doubles",
+    "modelId": null,
+    "liveSampleSize": 0
+  },
+  "sampleSize": 25,
+  "counts": {
+    "passed": 25,
+    "failed": 0,
+    "skipped": 0,
+    "cancelled": 0
+  },
+  "results": [
+    {
+      "name": "chat input trims text and enforces the message and recipient bounds",
+      "file": "evals/cases/deterministic.test.mjs",
+      "tier": "deterministic",
+      "status": "passed"
+    },
+    {
+      "name": "bot input selects caller-owned fields and validates required values",
+      "file": "evals/cases/deterministic.test.mjs",
+      "tier": "deterministic",
+      "status": "passed"
+    },
+    {
+      "name": "group creation requires at least two distinct teammates",
+      "file": "evals/cases/deterministic.test.mjs",
+      "tier": "deterministic",
+      "status": "passed"
+    },
+    {
+      "name": "computer tools publish bounded diagnostic and filesystem schemas",
+      "file": "evals/cases/deterministic.test.mjs",
+      "tier": "deterministic",
+      "status": "passed"
+    },
+    {
+      "name": "memory schemas bound the input and publishing a screenshot is optional",
+      "file": "evals/cases/deterministic.test.mjs",
+      "tier": "deterministic",
+      "status": "passed"
+    },
+    {
+      "name": "a desktop action extends a nearly expired lease only within available runtime",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "the expiry workflow waits for the extended deadline",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "diagnostic returns its exit code and bounds the output",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "filesystem adapter writes, reads and replaces a UTF-8 file",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "ambiguous file writes return a verification message without repeating the write",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "browser search opens one encoded results URL and returns a private observation",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "desktop adapter delegates typing and Enter and maps a JPEG observation",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "memory adapter forwards synthetic preference and search inputs with the teammate sandbox",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "submit forwards the selected group recipient and reuses a known attempt",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "retry retains the user turn and looks up a new request identifier",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "a competing submit or retry identifies the owned reply to replay",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "an invalid retry with no pending reply reports a retry conflict",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "resume refreshes an owned pending attempt and forwards the replay index",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "stop records the terminal attempt and cancels its attached run",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "desktop route reports a declined allowance before opening the desktop",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "watching the live desktop follows the existing owned lease without reserving runtime",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "workflow forwards group context and selected profile, then persists the reply",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "explicit browser searches start directly and have a bounded tool loop",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "workflow records a model failure and closes the stream",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    },
+    {
+      "name": "workflow returns the sandbox session status when a tool cannot get a lease",
+      "file": "evals/cases/mocked.test.mjs",
+      "tier": "mocked",
+      "status": "passed"
+    }
+  ]
+}

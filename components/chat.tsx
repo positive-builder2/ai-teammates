@@ -100,6 +100,8 @@ const desktopTitles: Record<string, string> = {
   scroll: "Scroll",
   type: "Type text",
   press: "Press key",
+  key: "Press key",
+  text: "Type text",
 }
 
 const fileTitles: Record<string, string> = {
@@ -150,6 +152,7 @@ export function ChatToolCalls({ parts }: { parts: UIMessage["parts"] }) {
     const name = getToolName(part)
     const category = name === "files" ? fileTitles : desktopTitles
     const fallback = {
+      browser_search: { title: "Search browser", icon: MonitorIcon },
       show_screen: { title: "Show screen", icon: MonitorIcon },
       files: { title: "Files", icon: FileTextIcon },
       desktop: { title: "Desktop", icon: MousePointer2Icon },

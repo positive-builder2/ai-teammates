@@ -25,9 +25,9 @@ const desktopInput = z.object({
       direction: z.enum(["up", "down", "left", "right"]),
       amount: z.number().int().min(1).max(20),
     }),
-    z.object({ type: z.literal("type"), text: z.string().max(4000) }),
+    z.object({ type: z.enum(["type", "text"]), text: z.string().max(4000) }),
     z.object({
-      type: z.literal("press"),
+      type: z.enum(["press", "key"]),
       key: z.string().min(1).max(32),
       modifiers: z
         .array(z.enum(["ctrl", "alt", "shift", "super"]))
@@ -92,8 +92,10 @@ async function operateDesktop(
         await mouse.scroll(action.x, action.y, action.direction, action.amount)
         break
       case "type":
+      case "text":
         await keyboard.type(action.text)
         break
+      case "key":
       case "press":
         await keyboard.press(action.key, action.modifiers)
         break
@@ -199,31 +201,85 @@ async function runShellCommand(
 }
 runShellCommand.maxRetries = 0
 
-async function captureScreen(sandbox: SandboxUsage) {
+const launchSearch = `
+  set -e
+  if [ -z "$DISPLAY" ]; then
+    for socket in /tmp/.X11-unix/X*; do
+      [ -S "$socket" ] || continue
+      export DISPLAY=":\${socket##*X}"
+      break
+    done
+  fi
+  command -v chromium >/dev/null
+  nohup chromium --no-first-run --no-default-browser-check --new-window "$SEARCH_URL" </dev/null >/dev/null 2>&1 &
+  pid=$!
+  sleep 2
+  kill -0 "$pid" 2>/dev/null || wait "$pid"
+`
+
+async function captureScreen(sandbox: SandboxUsage, query?: string) {
   "use step"
 
+  let launched = false
   try {
-    return await retrySandboxRead(async () => {
-      const connected = await connectMeteredSandbox(sandbox, 12, 40)
+    const { connected, screenshot } = await retrySandboxRead(async () => {
+      const connected = await connectMeteredSandbox(sandbox, 12, 45)
       const { screenshot } = await ensureBotDesktop(connected, "xfce4", 30)
-      const image = await screenshot.takeCompressed({
+      return { connected, screenshot }
+    })
+    if (query) {
+      const url = new URL("https://www.google.com/search")
+      url.searchParams.set("q", query)
+      launched = true
+      const result = await connected.process.executeCommand(
+        launchSearch,
+        undefined,
+        { SEARCH_URL: url.href },
+        6
+      )
+      if (result.exitCode !== 0)
+        return {
+          error: "Chromium could not open the search. Inspect the desktop.",
+        }
+    }
+    const image = await retrySandboxRead(() =>
+      screenshot.takeCompressed({
         format: "jpeg",
         quality: 65,
         showCursor: true,
       })
-      const base64 = image.screenshot?.replace(/^data:image\/jpeg;base64,/, "")
-      if (!base64 || base64.length > 1_000_000) {
-        return {
-          error: "Could not capture a screen image within the size limit.",
-        }
+    )
+    const base64 = image.screenshot?.replace(/^data:image\/jpeg;base64,/, "")
+    if (!base64 || base64.length > 1_000_000)
+      return {
+        error: "Could not capture a screen image within the size limit.",
       }
-      return { base64 }
-    })
+    return { base64 }
   } catch (error) {
-    return sandboxToolFailure(error, "Could not capture the sandbox screen.")
+    return sandboxToolFailure(
+      error,
+      launched
+        ? "The search may have opened. Inspect the desktop before trying again."
+        : "Could not capture the sandbox screen."
+    )
   }
 }
 captureScreen.maxRetries = 0
+
+function screenOutput(output: Awaited<ReturnType<typeof captureScreen>>) {
+  if (!("base64" in output))
+    return { type: "text" as const, value: output.error }
+  return {
+    type: "content" as const,
+    value: [
+      {
+        type: "file" as const,
+        mediaType: "image/jpeg",
+        data: { type: "data" as const, data: output.base64 },
+      },
+    ],
+  }
+}
 
 export function createComputerTools(
   sandbox: SandboxUsage,
@@ -237,8 +293,7 @@ export function createComputerTools(
       execute: (input) => runShellCommand(sandbox, input),
     }),
     desktop: tool({
-      description:
-        "Click, move, scroll, type, or press a key in the bot's isolated desktop. Observe the screen before choosing coordinates.",
+      description: `Click, move, scroll, type, or press a key in the bot's isolated desktop. To type text, set action.type to "type" and provide the characters in action.text. Observe the screen before choosing coordinates.`,
       inputSchema: desktopInput,
       execute: (input) => operateDesktop(sandbox, input),
     }),
@@ -253,22 +308,14 @@ export function createComputerTools(
         "Inspect the current desktop visually. The screenshot is for your own observation.",
       inputSchema: z.object({}),
       execute: () => captureScreen(sandbox),
-      toModelOutput: ({ output }) =>
-        !("base64" in output)
-          ? {
-              type: "text",
-              value: output.error,
-            }
-          : {
-              type: "content",
-              value: [
-                {
-                  type: "file",
-                  mediaType: "image/jpeg",
-                  data: { type: "data", data: output.base64 },
-                },
-              ],
-            },
+      toModelOutput: ({ output }) => screenOutput(output),
+    }),
+    browser_search: tool({
+      description:
+        "Open a web search in Chromium on the live desktop and inspect the resulting screenshot. Supply search terms, without a URL.",
+      inputSchema: z.object({ query: z.string().trim().min(1).max(500) }),
+      execute: ({ query }) => captureScreen(sandbox, query),
+      toModelOutput: ({ output }) => screenOutput(output),
     }),
     ...(showScreen && {
       show_screen: tool({
@@ -278,7 +325,10 @@ export function createComputerTools(
         execute: () => captureScreen(sandbox),
         toModelOutput: ({ output }) => ({
           type: "text",
-          value: output.error ?? "The screenshot was shared in chat.",
+          value:
+            "error" in output
+              ? output.error
+              : "The screenshot was shared in chat.",
         }),
       }),
     }),

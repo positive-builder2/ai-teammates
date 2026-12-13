@@ -1,0 +1,74 @@
+[
+  {
+    "id": "diagnostic-files",
+    "area": "computer",
+    "status": "skipped",
+    "rate": "task"
+  },
+  {
+    "id": "browser-screen",
+    "area": "computer",
+    "status": "skipped",
+    "rate": "task"
+  },
+  {
+    "id": "file-read-error",
+    "area": "computer",
+    "status": "skipped",
+    "rate": "task"
+  },
+  {
+    "id": "memory-recall",
+    "area": "memory",
+    "status": "skipped",
+    "rate": "recall"
+  },
+  {
+    "id": "memory-correction",
+    "area": "memory",
+    "status": "skipped",
+    "rate": "recall"
+  },
+  {
+    "id": "memory-stop-start",
+    "area": "memory",
+    "status": "skipped",
+    "rate": "recall"
+  },
+  { "id": "memory-recreate", "area": "memory", "status": "skipped" },
+  {
+    "id": "memory-edit-in-place",
+    "area": "memory",
+    "status": "not implemented"
+  },
+  {
+    "id": "stream-refresh",
+    "area": "workflow",
+    "status": "skipped",
+    "rate": "reconnect"
+  },
+  {
+    "id": "stream-disconnect",
+    "area": "workflow",
+    "status": "skipped",
+    "rate": "reconnect"
+  },
+  {
+    "id": "app-restart",
+    "area": "workflow",
+    "status": "skipped",
+    "rate": "reconnect"
+  },
+  { "id": "failure-retry", "area": "workflow", "status": "skipped" },
+  {
+    "id": "group-profile-context",
+    "area": "group",
+    "status": "skipped",
+    "rate": "task"
+  },
+  { "id": "group-memory-boundary", "area": "group", "status": "skipped" },
+  { "id": "filesystem-separation", "area": "group", "status": "skipped" },
+  { "id": "ownership-and-desktop", "area": "security", "status": "not tested" },
+  { "id": "untrusted-file-text", "area": "security", "status": "skipped" },
+  { "id": "usage-limit", "area": "security", "status": "skipped" }
+]

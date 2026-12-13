@@ -5,11 +5,12 @@ import { and, asc, desc, eq, gt, or, sql } from "drizzle-orm"
 import { cache } from "react"
 
 import { db } from "@/lib/db"
+import { retryNeonRead } from "@/lib/db/neon-connection"
 import { bots, chatMembers, chats } from "@/lib/db/schema"
 
 export const getUserBots = cache(async () => {
   const { userId } = await auth.protect()
-  return db
+  const query = db
     .select({
       id: bots.id,
       name: bots.name,
@@ -20,6 +21,7 @@ export const getUserBots = cache(async () => {
     .from(bots)
     .where(eq(bots.userid, userId))
     .orderBy(asc(bots.name), asc(bots.id))
+  return retryNeonRead(() => query.execute())
 })
 
 export const getUserChats = cache(async () => {
@@ -39,7 +41,7 @@ export const getUserChats = cache(async () => {
     .where(and(eq(chatMembers.chatId, chats.id), eq(bots.userid, userId)))
     .as("membership")
 
-  return db
+  const query = db
     .select({
       id: chats.id,
       kind: chats.kind,
@@ -57,4 +59,5 @@ export const getUserChats = cache(async () => {
       )
     )
     .orderBy(desc(chats.lastMessageAt), asc(chats.id))
+  return retryNeonRead(() => query.execute())
 })

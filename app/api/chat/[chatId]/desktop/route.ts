@@ -6,8 +6,12 @@ import {
   paidPlanRequiredStatus,
   usageLimitStatus,
 } from "@/lib/billing"
-import { botDesktopStartupSeconds, getBotDesktop } from "@/lib/daytona"
-import { UsageLimitError } from "@/lib/db/usage"
+import {
+  botDesktopStartupSeconds,
+  botSandboxName,
+  getBotDesktop,
+} from "@/lib/daytona"
+import { getActiveSandboxLease, UsageLimitError } from "@/lib/db/usage"
 import { authorizeSandboxTime } from "@/lib/sandbox-usage"
 import { getUsagePeriod } from "@/lib/usage-period"
 import { getDirectChat } from "@/queries/chats"
@@ -15,7 +19,7 @@ import { getDirectChat } from "@/queries/chats"
 const headers = { "Cache-Control": "no-store" }
 
 export async function POST(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ chatId: string }> }
 ) {
   const { userId, has } = await auth()
@@ -34,6 +38,17 @@ export async function POST(
     return Response.json({ status: "unavailable" }, { headers })
 
   try {
+    if (new URL(request.url).searchParams.get("mode") === "watch") {
+      const expiresAt = await getActiveSandboxLease(
+        userId,
+        botSandboxName(chat.botId)
+      )
+      const desktop = expiresAt
+        ? await getBotDesktop(chat.sandboxId, expiresAt, true)
+        : { status: "waiting" }
+      return Response.json(desktop, { headers })
+    }
+
     const period = await getUsagePeriod(userId)
     if (!period)
       return new Response(paidPlanRequired, {

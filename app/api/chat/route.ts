@@ -9,6 +9,8 @@ import {
 import {
   chatMessageMetadataSchema,
   chatMessageSchema,
+  chatMessagesFromTurns,
+  type ActiveReplyConflict,
 } from "@/lib/chat-message"
 import {
   ensureReplyRun,
@@ -17,6 +19,7 @@ import {
 } from "@/lib/chat-replies"
 import {
   findReplyAttempt,
+  ownedChatTurnsQuery,
   retryUserTurn,
   saveUserTurn,
 } from "@/lib/db/chat-messages"
@@ -100,11 +103,23 @@ export async function POST(request: Request) {
   }
 
   if (!attempt || attempt.messageId !== messageId) {
+    const turns = await ownedChatTurnsQuery(chatId, userId)
+    const pendingAttempt = turns.at(-1)?.attempt
+    if (pendingAttempt?.status === "pending") {
+      return Response.json(
+        {
+          code: "active-reply",
+          requestId: pendingAttempt.requestId,
+          messages: chatMessagesFromTurns(turns),
+        } satisfies ActiveReplyConflict,
+        { status: 409, headers: { "Cache-Control": "no-store" } }
+      )
+    }
     return new Response(
-      "A reply is already in progress or this turn cannot be retried.",
-      {
-        status: 409,
-      }
+      input.trigger === "regenerate-message"
+        ? "This turn can no longer be retried."
+        : "Could not send this message. Please try again.",
+      { status: 409 }
     )
   }
 

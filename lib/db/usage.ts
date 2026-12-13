@@ -1,8 +1,9 @@
 import "server-only"
 
-import { and, eq, inArray, isNull, sql, sum } from "drizzle-orm"
+import { and, eq, gt, inArray, isNull, sql, sum } from "drizzle-orm"
 
 import {
+  sandboxLeaseSeconds,
   sandboxSlotLimit,
   usageLimitMessages,
   usageLimits,
@@ -18,12 +19,12 @@ type Transaction = Parameters<
 >[0]
 
 export class UsageLimitError extends Error {
-  constructor(
-    readonly kind: UsageKind,
-    message = usageLimitMessages[kind]
-  ) {
+  readonly kind: UsageKind
+
+  constructor(kind: UsageKind, message = usageLimitMessages[kind]) {
     super(message)
     this.name = "UsageLimitError"
+    this.kind = kind
   }
 }
 
@@ -174,13 +175,15 @@ export async function releaseSandboxCreation(botId: string) {
   await db.delete(usageLedger).where(eq(usageLedger.id, `bot:${botId}`))
 }
 
+type SandboxTimeReservation =
+  { id: string; expiresAt: number } | { expiredLeaseId: string } | null
+
 export async function reserveSandboxTime(
   period: UsagePeriod,
   sandbox: string,
   minimumSeconds: number
-) {
+): Promise<SandboxTimeReservation> {
   return withUserLock(period.userId, async (tx) => {
-    const now = Date.now()
     const [open] = await tx
       .select()
       .from(usageLedger)
@@ -191,24 +194,41 @@ export async function reserveSandboxTime(
           isNull(usageLedger.closedAt)
         )
       )
-    if (open?.expiresAt) {
+      .for("update")
+    const now = Date.now()
+    const currentExpiry = open?.expiresAt?.getTime()
+    if (open && currentExpiry !== undefined) {
+      if (open.userId !== period.userId) return null
+      if (currentExpiry <= now) return { expiredLeaseId: open.id }
       if (
-        open.userId !== period.userId ||
-        open.expiresAt.getTime() > period.end ||
-        open.expiresAt.getTime() - now < minimumSeconds * 1000
+        open.periodStart.getTime() !== period.start ||
+        currentExpiry > period.end
       )
         return null
-      return { id: open.id, expiresAt: open.expiresAt.getTime() }
+      if (currentExpiry - now >= minimumSeconds * 1000)
+        return { id: open.id, expiresAt: currentExpiry }
     }
+
     const used = await usedAmount(tx, period, "sandbox_seconds")
+    const startsAt = currentExpiry ?? now
+    const latestExpiry = Math.min(now + sandboxLeaseSeconds * 1000, period.end)
     const seconds = Math.min(
-      5 * 60,
       usageLimits.sandbox_seconds - used,
-      Math.floor((period.end - now) / 1000)
+      Math.floor((latestExpiry - startsAt) / 1000)
     )
-    if (seconds < minimumSeconds) throw new UsageLimitError("sandbox_seconds")
+    const expiresAt = startsAt + seconds * 1000
+    if (expiresAt - now < minimumSeconds * 1000)
+      throw new UsageLimitError("sandbox_seconds")
+
+    if (open && currentExpiry !== undefined) {
+      await tx
+        .update(usageLedger)
+        .set({ amount: open.amount + seconds, expiresAt: new Date(expiresAt) })
+        .where(eq(usageLedger.id, open.id))
+      return { id: open.id, expiresAt }
+    }
+
     const id = crypto.randomUUID()
-    const expiresAt = now + seconds * 1000
     await tx.insert(usageLedger).values({
       ...ledgerEntry(period, "sandbox_seconds", id, seconds),
       resource: sandbox,
@@ -218,23 +238,52 @@ export async function reserveSandboxTime(
   })
 }
 
-export async function getOpenSandboxLease(id: string) {
+export async function getActiveSandboxLease(userId: string, sandbox: string) {
   const [lease] = await db
-    .select()
+    .select({ expiresAt: usageLedger.expiresAt })
     .from(usageLedger)
     .where(
       and(
-        eq(usageLedger.id, id),
+        eq(usageLedger.userId, userId),
+        eq(usageLedger.resource, sandbox),
         eq(usageLedger.kind, "sandbox_seconds"),
-        isNull(usageLedger.closedAt)
+        isNull(usageLedger.closedAt),
+        gt(usageLedger.expiresAt, new Date())
       )
     )
-  return lease
+  return lease?.expiresAt?.getTime()
 }
 
-export async function closeSandboxLease(id: string) {
-  await db
-    .update(usageLedger)
-    .set({ closedAt: new Date() })
-    .where(eq(usageLedger.id, id))
+export async function closeExpiredSandboxLease(
+  id: string,
+  stop: (sandbox: string) => Promise<void>
+) {
+  return transactionDb.transaction(async (tx) => {
+    // Keep the open lease locked until Daytona confirms the stop. A later
+    // reservation can start the sandbox only after this transaction commits.
+    const [lease] = await tx
+      .select({
+        resource: usageLedger.resource,
+        expiresAt: usageLedger.expiresAt,
+      })
+      .from(usageLedger)
+      .where(
+        and(
+          eq(usageLedger.id, id),
+          eq(usageLedger.kind, "sandbox_seconds"),
+          isNull(usageLedger.closedAt)
+        )
+      )
+      .for("update")
+    if (!lease?.resource || !lease.expiresAt) return 0
+    const remaining = lease.expiresAt.getTime() - Date.now()
+    if (remaining > 0) return remaining
+
+    await stop(lease.resource)
+    await tx
+      .update(usageLedger)
+      .set({ closedAt: new Date() })
+      .where(eq(usageLedger.id, id))
+    return 0
+  })
 }
