@@ -1,0 +1,37 @@
+flowchart LR
+  accTitle: AI Teammates system architecture
+  accDescr: The browser connects to Next.js for authenticated chat and directly to Daytona for desktop streaming. Workflow runs the metered Gemini agent and persists its run state separately from application data.
+  U["Browser · chat and noVNC"]
+  subgraph Control["Control plane"]
+    A["Next.js · owned chats and APIs"]
+    W["Vercel Workflow · run and stream"]
+  end
+  subgraph Execution["Execution plane"]
+    H["AI SDK WorkflowAgent · metered model and tools"]
+    D["Daytona sandbox · files, shell, desktop"]
+    F["MEMORY.md · sandbox file"]
+  end
+  subgraph Persistence["Persistence layer"]
+    P["Neon Postgres · app data and usage ledger"]
+    Q["Postgres World · workflow state and queue"]
+  end
+  subgraph Services["External services"]
+    C["Clerk · sessions and billing"]
+    G["Google Gemini"]
+    S["Sentry"]
+  end
+  U -->|"send, resume, stop, desktop link"| A
+  A -->|"authenticated session and entitlement"| C
+  A -->|"reserve attempt and read history"| P
+  A -->|"start, cancel, read stream"| W
+  A -->|"request lease-bound desktop link"| D
+  W -->|"run and replay state on Railway"| Q
+  W --> H
+  H -->|"context, final text, usage"| P
+  H -->|"billing window"| C
+  H -->|"stream model output"| G
+  H -->|"computer and memory tools"| D
+  D --- F
+  U -->|"signed WSS"| D
+  A --> S
+  W --> S

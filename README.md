@@ -12,22 +12,9 @@
 [Architecture](docs/ARCHITECTURE.md) · [Setup](docs/DEPLOYMENT.md) ·
 [Demo](docs/DEMO.md) · [Evaluations](docs/EVALUATIONS.md)
 
-[![Mew summarizes the India–Sri Lanka cricket score in chat beside the Google scorecard in the live Daytona desktop](assets/screenshots/mew-browser-search.png)](assets/screenshots/mew-browser-search.png)
+[![New bot dialog with a Documentation Researcher profile, a technical research role, and an example instruction](assets/screenshots/teammate-creation.png)](assets/screenshots/teammate-creation.png)
 
-*Mew looks up the India–Sri Lanka match in Chromium and reports the score in chat. Select **Take control** to use the desktop yourself, then **Stop** to return to watching.*
-
-<details>
-<summary>Teammate setup, group chat, and usage screenshots</summary>
-
-![New AI Teammates bot dialog showing a Documentation Researcher profile draft](assets/screenshots/teammate-creation.png)
-
-*Teammate setup in the local app. The draft was left unsubmitted.* [Browse the demo without signing in](docs/DEMO.md#screenshots)
-
-| Group chat setup | Test Pro Usage |
-| --- | --- |
-| [![Group chat setup dialog](assets/screenshots/group-chat-setup.png)](assets/screenshots/group-chat-setup.png) | [![Test Pro usage allowances](assets/screenshots/usage-pro-test.png)](assets/screenshots/usage-pro-test.png) |
-
-</details>
+*Give a teammate a name and a job. Use **How it should work** to add standing instructions, such as asking your researcher to cite sources.*
 
 ## What it does
 
@@ -42,51 +29,19 @@ Give a teammate a job and standing instructions, then return to its conversation
 | Reply execution | A Workflow run streams Gemini output, supports reconnecting by stream offset, and saves final text to PostgreSQL. Stop cancels the active attempt. Retry starts a fresh attempt. |
 | Access and operations | Clerk authentication and Pro entitlements gate resource use. A PostgreSQL ledger tracks token and sandbox allowances. Sentry reports application and workflow errors. |
 
-A research teammate can open a public reference page and summarize it. An engineering teammate can inspect configuration or logs with filesystem tools and restricted shell diagnostics. A planning group can compare two specialists' recommendations by addressing each in turn. For longer desktop work, the server owns execution while the browser follows its stream, subject to step, tool, and usage limits.
+### Watch a teammate work
 
-[Chat and remote browser walkthrough](docs/DEMO.md#using-chat-the-browser-and-usage)
+[![Mew reports a cricket result in chat beside the scorecard open in Chromium on the live desktop](assets/screenshots/mew-browser-search.png)](assets/screenshots/mew-browser-search.png)
+
+*Mew checks a cricket score in Chromium and reports the result in chat. Select **Take control** to use the desktop yourself.*
+
+[Chat and remote browser walkthrough](docs/DEMO.md#using-chat-the-browser-and-usage) · [More screenshots](docs/DEMO.md#screenshots)
 
 ## How it fits together
 
-```mermaid
-flowchart LR
-  accTitle: AI Teammates system architecture
-  accDescr: The browser connects to Next.js for authenticated chat and directly to Daytona for desktop streaming. Workflow runs the metered Gemini agent and persists its run state separately from application data.
-  U["Browser · chat and noVNC"]
-  subgraph Control["Control plane"]
-    A["Next.js · owned chats and APIs"]
-    W["Vercel Workflow · run and stream"]
-  end
-  subgraph Execution["Execution plane"]
-    H["AI SDK WorkflowAgent · metered model and tools"]
-    D["Daytona sandbox · files, shell, desktop"]
-    F["MEMORY.md · sandbox file"]
-  end
-  subgraph Persistence["Persistence layer"]
-    P["Neon Postgres · app data and usage ledger"]
-    Q["Postgres World · workflow state and queue"]
-  end
-  subgraph Services["External services"]
-    C["Clerk · sessions and billing"]
-    G["Google Gemini"]
-    S["Sentry"]
-  end
-  U -->|"send, resume, stop, desktop link"| A
-  A -->|"authenticated session and entitlement"| C
-  A -->|"reserve attempt and read history"| P
-  A -->|"start, cancel, read stream"| W
-  A -->|"request lease-bound desktop link"| D
-  W -->|"run and replay state on Railway"| Q
-  W --> H
-  H -->|"context, final text, usage"| P
-  H -->|"billing window"| C
-  H -->|"stream model output"| G
-  H -->|"computer and memory tools"| D
-  D --- F
-  U -->|"signed WSS"| D
-  A --> S
-  W --> S
-```
+![The browser sends chat requests to Next.js and connects directly to Daytona for the desktop. Vercel Workflow runs the agent, which uses Gemini and Daytona tools.](assets/diagrams/overview.svg)
+
+[Full architecture diagram](assets/diagrams/system-architecture.svg) · [Mermaid source](assets/diagrams/system-architecture.mmd) · [Architecture guide](docs/ARCHITECTURE.md)
 
 The chat API reserves a reply in PostgreSQL before starting a run. Workflow steps handle remote operations and stream output, and the browser can reconnect to the recorded stream. Sandbox leases bound tool and desktop access. The expiry workflow stops the computer, and Daytona has its own idle-stop setting. See the [reply lifecycle](docs/AGENT_EXECUTION.md) and [sandbox lifecycle](docs/SANDBOX.md).
 

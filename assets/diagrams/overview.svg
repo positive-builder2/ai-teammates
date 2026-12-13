@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="460" viewBox="0 0 900 460" role="img" aria-labelledby="title desc">
+  <title id="title">AI Teammates architecture</title>
+  <desc id="desc">Next.js checks access with Clerk and stores chat data in Neon. Vercel Workflow persists runs in Postgres World and runs the agent. The agent calls Gemini and uses the Daytona sandbox. The browser connects to Daytona over a signed WebSocket.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
+      <path fill="#50627c" d="M0 0 6 3 0 6Z"/>
+    </marker>
+  </defs>
+  <rect width="900" height="460" rx="14" fill="#f7f9fc"/>
+  <g stroke="#50627c" stroke-width="2" fill="none" marker-end="url(#arrow)">
+    <path d="M240 140H340"/>
+    <path d="M450 100V76"/>
+    <path d="M560 140H660"/>
+    <path d="M450 180V220"/>
+    <path d="M560 260H660"/>
+    <path d="M450 300V350"/>
+    <path d="M560 390H660"/>
+    <path d="M340 390H240"/>
+    <path d="M130 180V350" stroke-dasharray="6 4"/>
+  </g>
+  <g stroke="#8ba3ca" fill="#e8efff">
+    <rect x="340" y="100" width="220" height="80" rx="10"/>
+    <rect x="340" y="220" width="220" height="80" rx="10"/>
+    <rect x="340" y="350" width="220" height="80" rx="10"/>
+  </g>
+  <g stroke="#b3c1d3" fill="#fff">
+    <rect x="20" y="100" width="220" height="80" rx="10"/>
+    <rect x="340" y="16" width="220" height="60" rx="10"/>
+    <rect x="660" y="100" width="220" height="80" rx="10"/>
+    <rect x="660" y="220" width="220" height="80" rx="10"/>
+    <rect x="660" y="350" width="220" height="80" rx="10"/>
+    <rect x="20" y="350" width="220" height="80" rx="10" fill="#daf6ee" stroke="#60ae9b"/>
+  </g>
+  <g text-anchor="middle" font-family="Arial, sans-serif" fill="#354867" font-size="16">
+    <g font-weight="bold" font-size="19" fill="#142742">
+      <text x="130" y="135">Browser</text>
+      <text x="450" y="41">Clerk</text>
+      <text x="450" y="135">Next.js</text>
+      <text x="770" y="135">Neon Postgres</text>
+      <text x="450" y="255">Vercel Workflow</text>
+      <text x="770" y="255">Postgres World</text>
+      <text x="130" y="385">Daytona sandbox</text>
+      <text x="450" y="385">WorkflowAgent</text>
+      <text x="770" y="385">Google Gemini</text>
+    </g>
+    <text x="130" y="160">Chat and noVNC</text>
+    <text x="450" y="63">Sessions and billing</text>
+    <text x="450" y="160">Chat API and access</text>
+    <text x="770" y="160">Chat and usage ledger</text>
+    <text x="450" y="280">Runs and streaming</text>
+    <text x="770" y="280">Run state and queue</text>
+    <text x="130" y="410">Desktop, files, memory</text>
+    <text x="450" y="410">Metered model and tools</text>
+    <text x="770" y="410">Model inference</text>
+    <text x="290" y="130">Chat</text>
+    <text x="290" y="380">Tools</text>
+    <rect x="25" y="238" width="210" height="54" fill="#f7f9fc"/>
+    <text x="130" y="260">Direct desktop stream</text>
+    <text x="130" y="282">Signed WebSocket</text>
+  </g>
+</svg>

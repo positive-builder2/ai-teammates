@@ -45,7 +45,7 @@ flowchart LR
 
 The application and Postgres World can share a physical database when `WORKFLOW_POSTGRES_URL` points to the application database. The two boxes reflect different responsibilities. Local development with `WORKFLOW_TARGET_WORLD` unset uses Workflow Local World.
 
-A [standalone architecture SVG](../assets/diagrams/system-architecture.svg) is available for sharing. It is rendered from the README diagram.
+A [standalone architecture SVG](../assets/diagrams/system-architecture.svg) is available for sharing. It is rendered from the [Mermaid source](../assets/diagrams/system-architecture.mmd).
 
 ## Chat request lifecycle
 
